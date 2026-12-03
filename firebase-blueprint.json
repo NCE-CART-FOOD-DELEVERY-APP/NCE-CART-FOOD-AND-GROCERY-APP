@@ -1,0 +1,661 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated customer profile and saved delivery preferences.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth user UID."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 200,
+          "description": "Verified account email address."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "Customer display name."
+        },
+        "phone": {
+          "type": "string",
+          "pattern": "^[6-9][0-9]{9}$",
+          "maxLength": 10,
+          "description": "Primary 10-digit Indian mobile number."
+        },
+        "alternatePhone": {
+          "type": "string",
+          "pattern": "^[6-9][0-9]{9}$",
+          "maxLength": 10,
+          "description": "Optional alternate 10-digit contact number for delivery."
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Profile avatar URL."
+        },
+        "dateOfBirth": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+          "maxLength": 10,
+          "description": "Optional customer date of birth (YYYY-MM-DD)."
+        },
+        "gender": {
+          "type": "string",
+          "enum": ["Female", "Male", "Other", "Prefer not to say"],
+          "description": "Optional gender identity."
+        },
+        "dietaryPreference": {
+          "type": "string",
+          "enum": ["All", "Veg", "Vegan", "Non-Veg"],
+          "description": "Preferred food & grocery dietary profile."
+        },
+        "deliveryInstructions": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Default rider instructions for doorstep delivery."
+        },
+        "defaultPincode": {
+          "type": "string",
+          "pattern": "^[1-9][0-9]{5}$",
+          "maxLength": 6,
+          "description": "Default 6-digit Indian delivery pincode."
+        },
+        "defaultCity": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "Default delivery city."
+        },
+        "profileCompleted": {
+          "type": "boolean",
+          "description": "Whether post-Google-signin identity and delivery onboarding is complete."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Profile creation server timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last update server timestamp."
+        }
+      },
+      "required": ["uid", "email", "displayName", "createdAt", "updatedAt"]
+    },
+    "Address": {
+      "title": "Address",
+      "description": "Saved customer shipping address.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Unique address document ID."
+        },
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner user UID."
+        },
+        "fullName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100,
+          "description": "Recipient full name."
+        },
+        "phone": {
+          "type": "string",
+          "pattern": "^[6-9][0-9]{9}$",
+          "maxLength": 10,
+          "description": "10-digit Indian mobile number."
+        },
+        "pincode": {
+          "type": "string",
+          "pattern": "^[1-9][0-9]{5}$",
+          "maxLength": 6,
+          "description": "6-digit delivery pincode."
+        },
+        "street": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 250,
+          "description": "House/Flat, building, street, locality."
+        },
+        "landmark": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Optional nearby landmark for delivery rider."
+        },
+        "city": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80,
+          "description": "City or district name."
+        },
+        "state": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80,
+          "description": "State name."
+        },
+        "addressType": {
+          "type": "string",
+          "enum": ["Home", "Work", "Other"],
+          "description": "Address classification."
+        },
+        "deliveryInstructions": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Specific rider instructions for this address."
+        },
+        "isDefault": {
+          "type": "boolean",
+          "description": "Whether this is the default shipping address."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Update timestamp."
+        }
+      },
+      "required": ["id", "userId", "fullName", "phone", "pincode", "street", "city", "state", "addressType", "createdAt", "updatedAt"]
+    },
+    "CartItem": {
+      "title": "CartItem",
+      "description": "Persistent shopping cart or saved-for-later item.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Composite key (productId_variantKey)."
+        },
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner user UID."
+        },
+        "productId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Referenced product ID."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 180,
+          "description": "Product title snapshot."
+        },
+        "brand": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Brand name."
+        },
+        "image": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500,
+          "description": "Primary product image URL."
+        },
+        "variantLabel": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "Selected color and size/storage label."
+        },
+        "price": {
+          "type": "number",
+          "description": "Selling price in INR."
+        },
+        "mrp": {
+          "type": "number",
+          "description": "Maximum retail price in INR."
+        },
+        "quantity": {
+          "type": "integer",
+          "description": "Item quantity (1-10)."
+        },
+        "savedForLater": {
+          "type": "boolean",
+          "description": "Whether the item is moved to Save for Later."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last modification timestamp."
+        }
+      },
+      "required": ["id", "userId", "productId", "title", "brand", "image", "price", "mrp", "quantity", "savedForLater", "updatedAt"]
+    },
+    "WishlistItem": {
+      "title": "WishlistItem",
+      "description": "Saved wishlist item for a user.",
+      "type": "object",
+      "properties": {
+        "productId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Saved product ID."
+        },
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner user UID."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 180,
+          "description": "Product title."
+        },
+        "brand": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Product brand."
+        },
+        "category": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "description": "Product category."
+        },
+        "image": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500,
+          "description": "Product thumbnail URL."
+        },
+        "price": {
+          "type": "number",
+          "description": "Current selling price in INR."
+        },
+        "mrp": {
+          "type": "number",
+          "description": "MRP in INR."
+        },
+        "rating": {
+          "type": "number",
+          "description": "Average rating."
+        },
+        "addedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp added to wishlist."
+        }
+      },
+      "required": ["productId", "userId", "title", "brand", "category", "image", "price", "mrp", "addedAt"]
+    },
+    "Product": {
+      "title": "Product",
+      "description": "Marketplace product catalog item.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Product document ID."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 180,
+          "description": "Product display title."
+        },
+        "brand": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Brand name."
+        },
+        "category": {
+          "type": "string",
+          "enum": ["Roti / Naan / Paratha", "Paneer Dishes", "Indian Vegetable", "Veg Starters", "Dal Dishes", "Chicken Curry Items", "Chinese", "Egg Items", "Biryani / Rice / Pulao", "Chicken Tandoori & Kebabs", "Non-Veg Starters", "Mutton Items", "Soup", "Raita", "Salad", "Fresh Produce", "Dairy & Bakery", "Hot Meals & Tiffins", "Snacks & Street Food", "Staples & Grains", "Beverages & Coffee", "Sweets & Desserts", "Meat & Seafood"],
+          "description": "Food menu and grocery delivery category."
+        },
+        "dietary": {
+          "type": "string",
+          "enum": ["Veg", "Non-Veg", "Vegan"],
+          "description": "Dietary classification (FSSAI Veg / Non-Veg / Vegan)."
+        },
+        "unitLabel": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "Pack size or portion label (e.g., 500 g, Serves 1-2)."
+        },
+        "deliveryMinutes": {
+          "type": "integer",
+          "description": "Estimated express delivery time in minutes."
+        },
+        "description": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 2000,
+          "description": "Detailed product description."
+        },
+        "highlights": {
+          "type": "array",
+          "description": "Key bullet highlights (max 8)."
+        },
+        "specs": {
+          "type": "array",
+          "description": "Key-value specification entries (max 15)."
+        },
+        "images": {
+          "type": "array",
+          "description": "Product image URLs (1-6)."
+        },
+        "mrp": {
+          "type": "number",
+          "description": "Maximum retail price in INR."
+        },
+        "price": {
+          "type": "number",
+          "description": "Selling price in INR."
+        },
+        "stock": {
+          "type": "integer",
+          "description": "Available inventory units."
+        },
+        "rating": {
+          "type": "number",
+          "description": "Average star rating (1-5)."
+        },
+        "reviewCount": {
+          "type": "integer",
+          "description": "Total customer review count."
+        },
+        "variants": {
+          "type": "array",
+          "description": "Color and storage/size options."
+        },
+        "isDealOfDay": {
+          "type": "boolean",
+          "description": "Featured in Deals of the Day."
+        },
+        "isBestSeller": {
+          "type": "boolean",
+          "description": "Featured in Best Sellers."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Product creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Product update timestamp."
+        }
+      },
+      "required": ["id", "title", "brand", "category", "description", "images", "mrp", "price", "stock", "rating", "reviewCount", "createdAt", "updatedAt"]
+    },
+    "Review": {
+      "title": "Review",
+      "description": "Verified customer review for a product.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Review ID."
+        },
+        "productId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Parent product ID."
+        },
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Reviewer user UID."
+        },
+        "userName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "Reviewer display name."
+        },
+        "rating": {
+          "type": "integer",
+          "description": "Star rating 1 to 5."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120,
+          "description": "Review headline."
+        },
+        "comment": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 1200,
+          "description": "Written review text."
+        },
+        "verifiedPurchase": {
+          "type": "boolean",
+          "description": "Verified buyer indicator."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Review submission timestamp."
+        }
+      },
+      "required": ["id", "productId", "userId", "userName", "rating", "title", "comment", "verifiedPurchase", "createdAt"]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "Customer purchase order with fulfillment tracking.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Order ID."
+        },
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Buyer user UID."
+        },
+        "userEmail": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 200,
+          "description": "Buyer email."
+        },
+        "items": {
+          "type": "array",
+          "description": "Purchased line items (max 50)."
+        },
+        "shippingAddress": {
+          "type": "object",
+          "description": "Delivery address snapshot."
+        },
+        "paymentMethod": {
+          "type": "string",
+          "enum": ["UPI", "Card", "NetBanking", "COD"],
+          "description": "Selected payment method."
+        },
+        "paymentStatus": {
+          "type": "string",
+          "enum": ["Paid", "Pending", "Refunded"],
+          "description": "Payment state."
+        },
+        "couponCode": {
+          "type": "string",
+          "maxLength": 32,
+          "description": "Applied coupon code if any."
+        },
+        "totalMrp": {
+          "type": "number",
+          "description": "Sum of item MRPs."
+        },
+        "productDiscount": {
+          "type": "number",
+          "description": "Product-level savings."
+        },
+        "couponDiscount": {
+          "type": "number",
+          "description": "Coupon savings."
+        },
+        "deliveryCharge": {
+          "type": "number",
+          "description": "Delivery fee."
+        },
+        "finalAmount": {
+          "type": "number",
+          "description": "Final payable amount in INR."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Ordered", "Packed", "Shipped", "Out for Delivery", "Delivered", "Cancelled", "Return Requested"],
+          "description": "Current fulfillment status."
+        },
+        "estimatedDelivery": {
+          "type": "string",
+          "maxLength": 60,
+          "description": "Formatted estimated delivery date."
+        },
+        "statusHistory": {
+          "type": "array",
+          "description": "Timeline entries (max 10)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Order creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Order last update timestamp."
+        }
+      },
+      "required": ["id", "userId", "userEmail", "items", "shippingAddress", "paymentMethod", "paymentStatus", "totalMrp", "productDiscount", "couponDiscount", "deliveryCharge", "finalAmount", "status", "estimatedDelivery", "statusHistory", "createdAt", "updatedAt"]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Authorized seller/admin registry document.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Admin user UID."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 200,
+          "description": "Admin email."
+        },
+        "grantedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp granted."
+        }
+      },
+      "required": ["uid", "email", "grantedAt"]
+    },
+    "NewsletterSubscriber": {
+      "title": "NewsletterSubscriber",
+      "description": "Footer newsletter email subscriber.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 200,
+          "description": "Subscriber email."
+        },
+        "subscribedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Subscription timestamp."
+        }
+      },
+      "required": ["email", "subscribedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private customer profile documents."
+    },
+    "/users/{userId}/addresses/{addressId}": {
+      "schema": { "$ref": "#/entities/Address" },
+      "description": "Customer saved delivery addresses."
+    },
+    "/users/{userId}/cart/{itemId}": {
+      "schema": { "$ref": "#/entities/CartItem" },
+      "description": "Customer persistent shopping cart and save-for-later items."
+    },
+    "/users/{userId}/wishlist/{productId}": {
+      "schema": { "$ref": "#/entities/WishlistItem" },
+      "description": "Customer saved wishlist products."
+    },
+    "/products/{productId}": {
+      "schema": { "$ref": "#/entities/Product" },
+      "description": "Publicly readable marketplace product catalog; admin-only writes."
+    },
+    "/products/{productId}/reviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/Review" },
+      "description": "Customer product reviews subcollection."
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/Order" },
+      "description": "Customer orders with owner/admin RBAC and status transition locks."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Seller/Admin authorization documents."
+    },
+    "/newsletter/{subscriberId}": {
+      "schema": { "$ref": "#/entities/NewsletterSubscriber" },
+      "description": "Newsletter subscription records."
+    }
+  }
+}

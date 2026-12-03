@@ -1,0 +1,400 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net: Default Deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 160 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerifiedUser()
+        && request.auth.token.email in ['aishwaryayadav803@gmail.com', 'rajeshmukhiya989@gmail.com'];
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() || (
+        isVerifiedUser() && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isNonEmptyString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidEmail(val) {
+      return val is string && val.size() >= 5 && val.size() <= 200 && val.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$');
+    }
+
+    function isValidPincode(val) {
+      return val is string && val.size() == 6 && val.matches('^[1-9][0-9]{5}$');
+    }
+
+    function isValidPhone(val) {
+      return val is string && val.size() == 10 && val.matches('^[6-9][0-9]{9}$');
+    }
+
+    // --- Validation Blueprints ---
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'phone', 'alternatePhone', 'photoURL', 'dateOfBirth', 'gender', 'dietaryPreference', 'deliveryInstructions', 'defaultPincode', 'defaultCity', 'profileCompleted', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid) && data.uid == userId
+        && isValidEmail(data.email)
+        && isNonEmptyString(data.displayName, 1, 100)
+        && (!('phone' in data) || (data.phone is string && (data.phone.size() == 0 || isValidPhone(data.phone))))
+        && (!('alternatePhone' in data) || isValidPhone(data.alternatePhone))
+        && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 500))
+        && (!('dateOfBirth' in data) || (data.dateOfBirth is string && data.dateOfBirth.size() == 10 && data.dateOfBirth.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')))
+        && (!('gender' in data) || data.gender in ['Female', 'Male', 'Other', 'Prefer not to say'])
+        && (!('dietaryPreference' in data) || data.dietaryPreference in ['All', 'Veg', 'Vegan', 'Non-Veg'])
+        && (!('deliveryInstructions' in data) || (data.deliveryInstructions is string && data.deliveryInstructions.size() <= 200))
+        && (!('defaultPincode' in data) || isValidPincode(data.defaultPincode))
+        && (!('defaultCity' in data) || isNonEmptyString(data.defaultCity, 1, 80))
+        && (!('profileCompleted' in data) || data.profileCompleted is bool)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAddress(data, userId, addressId) {
+      return data.keys().hasAll(['id', 'userId', 'fullName', 'phone', 'pincode', 'street', 'city', 'state', 'addressType', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'userId', 'fullName', 'phone', 'pincode', 'street', 'landmark', 'city', 'state', 'addressType', 'deliveryInstructions', 'isDefault', 'createdAt', 'updatedAt'])
+        && isValidId(data.id) && data.id == addressId
+        && isValidId(data.userId) && data.userId == userId
+        && isNonEmptyString(data.fullName, 2, 100)
+        && isValidPhone(data.phone)
+        && isValidPincode(data.pincode)
+        && isNonEmptyString(data.street, 5, 250)
+        && (!('landmark' in data) || (data.landmark is string && data.landmark.size() <= 120))
+        && isNonEmptyString(data.city, 2, 80)
+        && isNonEmptyString(data.state, 2, 80)
+        && data.addressType in ['Home', 'Work', 'Other']
+        && (!('deliveryInstructions' in data) || (data.deliveryInstructions is string && data.deliveryInstructions.size() <= 200))
+        && (!('isDefault' in data) || data.isDefault is bool)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCartItem(data, userId, itemId) {
+      return data.keys().hasAll(['id', 'userId', 'productId', 'title', 'brand', 'image', 'price', 'mrp', 'quantity', 'savedForLater', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'userId', 'productId', 'title', 'brand', 'image', 'variantLabel', 'price', 'mrp', 'quantity', 'savedForLater', 'updatedAt'])
+        && isValidId(data.id) && data.id == itemId
+        && isValidId(data.userId) && data.userId == userId
+        && isValidId(data.productId)
+        && isNonEmptyString(data.title, 1, 180)
+        && isNonEmptyString(data.brand, 1, 80)
+        && isNonEmptyString(data.image, 1, 500)
+        && (!('variantLabel' in data) || (data.variantLabel is string && data.variantLabel.size() <= 100))
+        && data.price is number && data.price > 0 && data.price <= 10000000
+        && data.mrp is number && data.mrp >= data.price && data.mrp <= 10000000
+        && data.quantity is int && data.quantity >= 1 && data.quantity <= 10
+        && data.savedForLater is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidWishlistItem(data, userId, productId) {
+      return data.keys().hasAll(['productId', 'userId', 'title', 'brand', 'category', 'image', 'price', 'mrp', 'addedAt'])
+        && data.keys().hasOnly(['productId', 'userId', 'title', 'brand', 'category', 'image', 'price', 'mrp', 'rating', 'addedAt'])
+        && isValidId(data.productId) && data.productId == productId
+        && isValidId(data.userId) && data.userId == userId
+        && isNonEmptyString(data.title, 1, 180)
+        && isNonEmptyString(data.brand, 1, 80)
+        && isNonEmptyString(data.category, 1, 60)
+        && isNonEmptyString(data.image, 1, 500)
+        && data.price is number && data.price > 0
+        && data.mrp is number && data.mrp >= data.price
+        && (!('rating' in data) || (data.rating is number && data.rating >= 0 && data.rating <= 5))
+        && data.addedAt is timestamp;
+    }
+
+    function isValidProduct(data, productId) {
+      return data.keys().hasAll(['id', 'title', 'brand', 'category', 'description', 'images', 'mrp', 'price', 'stock', 'rating', 'reviewCount', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'title', 'brand', 'category', 'dietary', 'unitLabel', 'deliveryMinutes', 'description', 'highlights', 'specs', 'images', 'mrp', 'price', 'stock', 'rating', 'reviewCount', 'variants', 'isDealOfDay', 'isBestSeller', 'createdAt', 'updatedAt'])
+        && isValidId(data.id) && data.id == productId
+        && isNonEmptyString(data.title, 3, 180)
+        && isNonEmptyString(data.brand, 1, 80)
+        && data.category in ['Roti / Naan / Paratha', 'Paneer Dishes', 'Indian Vegetable', 'Veg Starters', 'Dal Dishes', 'Chicken Curry Items', 'Chinese', 'Egg Items', 'Biryani / Rice / Pulao', 'Chicken Tandoori & Kebabs', 'Non-Veg Starters', 'Mutton Items', 'Soup', 'Raita', 'Salad', 'Fresh Produce', 'Dairy & Bakery', 'Hot Meals & Tiffins', 'Snacks & Street Food', 'Staples & Grains', 'Beverages & Coffee', 'Sweets & Desserts', 'Meat & Seafood']
+        && (!('dietary' in data) || data.dietary in ['Veg', 'Non-Veg', 'Vegan'])
+        && (!('unitLabel' in data) || (data.unitLabel is string && data.unitLabel.size() <= 40))
+        && (!('deliveryMinutes' in data) || (data.deliveryMinutes is int && data.deliveryMinutes >= 5 && data.deliveryMinutes <= 1440))
+        && isNonEmptyString(data.description, 10, 2000)
+        && data.images is list && data.images.size() >= 1 && data.images.size() <= 6 && data.images[0] is string
+        && (!('highlights' in data) || (data.highlights is list && data.highlights.size() <= 8 && (data.highlights.size() == 0 || data.highlights[0] is string)))
+        && (!('specs' in data) || (data.specs is list && data.specs.size() <= 15 && (data.specs.size() == 0 || data.specs[0] is map)))
+        && (!('variants' in data) || (data.variants is list && data.variants.size() <= 10 && (data.variants.size() == 0 || data.variants[0] is map)))
+        && data.mrp is number && data.mrp > 0 && data.mrp <= 10000000
+        && data.price is number && data.price > 0 && data.price <= data.mrp
+        && data.stock is int && data.stock >= 0 && data.stock <= 100000
+        && data.rating is number && data.rating >= 0 && data.rating <= 5
+        && data.reviewCount is int && data.reviewCount >= 0
+        && (!('isDealOfDay' in data) || data.isDealOfDay is bool)
+        && (!('isBestSeller' in data) || data.isBestSeller is bool)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidReview(data, productId, reviewId) {
+      return data.keys().hasAll(['id', 'productId', 'userId', 'userName', 'rating', 'title', 'comment', 'verifiedPurchase', 'createdAt'])
+        && data.keys().hasOnly(['id', 'productId', 'userId', 'userName', 'rating', 'title', 'comment', 'verifiedPurchase', 'createdAt'])
+        && isValidId(data.id) && data.id == reviewId
+        && isValidId(data.productId) && data.productId == productId
+        && isValidId(data.userId) && data.userId == request.auth.uid
+        && isNonEmptyString(data.userName, 1, 100)
+        && data.rating is int && data.rating >= 1 && data.rating <= 5
+        && isNonEmptyString(data.title, 2, 120)
+        && isNonEmptyString(data.comment, 5, 1200)
+        && data.verifiedPurchase is bool
+        && data.createdAt is timestamp;
+    }
+
+    function isValidShippingAddressSnapshot(addr) {
+      return addr is map
+        && addr.keys().hasAll(['fullName', 'phone', 'pincode', 'street', 'city', 'state', 'addressType'])
+        && addr.keys().hasOnly(['fullName', 'phone', 'pincode', 'street', 'landmark', 'city', 'state', 'addressType', 'deliveryInstructions'])
+        && isNonEmptyString(addr.fullName, 2, 100)
+        && isValidPhone(addr.phone)
+        && isValidPincode(addr.pincode)
+        && isNonEmptyString(addr.street, 5, 250)
+        && (!('landmark' in addr) || (addr.landmark is string && addr.landmark.size() <= 120))
+        && isNonEmptyString(addr.city, 2, 80)
+        && isNonEmptyString(addr.state, 2, 80)
+        && addr.addressType in ['Home', 'Work', 'Other']
+        && (!('deliveryInstructions' in addr) || (addr.deliveryInstructions is string && addr.deliveryInstructions.size() <= 200));
+    }
+
+    function isValidOrder(data, orderId) {
+      return data.keys().hasAll(['id', 'userId', 'userEmail', 'items', 'shippingAddress', 'paymentMethod', 'paymentStatus', 'totalMrp', 'productDiscount', 'couponDiscount', 'deliveryCharge', 'finalAmount', 'status', 'estimatedDelivery', 'statusHistory', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'userId', 'userEmail', 'items', 'shippingAddress', 'paymentMethod', 'paymentStatus', 'couponCode', 'totalMrp', 'productDiscount', 'couponDiscount', 'deliveryCharge', 'finalAmount', 'status', 'estimatedDelivery', 'statusHistory', 'createdAt', 'updatedAt'])
+        && isValidId(data.id) && data.id == orderId
+        && isValidId(data.userId)
+        && isValidEmail(data.userEmail)
+        && data.items is list && data.items.size() >= 1 && data.items.size() <= 50 && data.items[0] is map
+        && isValidShippingAddressSnapshot(data.shippingAddress)
+        && data.paymentMethod in ['UPI', 'Card', 'NetBanking', 'COD']
+        && data.paymentStatus in ['Paid', 'Pending', 'Refunded']
+        && (!('couponCode' in data) || (data.couponCode is string && data.couponCode.size() <= 32))
+        && data.totalMrp is number && data.totalMrp > 0
+        && data.productDiscount is number && data.productDiscount >= 0
+        && data.couponDiscount is number && data.couponDiscount >= 0
+        && data.deliveryCharge is number && data.deliveryCharge >= 0
+        && data.finalAmount is number && data.finalAmount > 0
+        && data.status in ['Ordered', 'Packed', 'Shipped', 'Out for Delivery', 'Delivered', 'Cancelled', 'Return Requested']
+        && isNonEmptyString(data.estimatedDelivery, 3, 60)
+        && data.statusHistory is list && data.statusHistory.size() >= 1 && data.statusHistory.size() <= 10 && data.statusHistory[0] is map
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminUser(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'grantedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'grantedAt'])
+        && isValidId(data.uid) && data.uid == userId
+        && isValidEmail(data.email)
+        && data.grantedAt is timestamp;
+    }
+
+    function isValidNewsletterSubscriber(data) {
+      return data.keys().hasAll(['email', 'subscribedAt'])
+        && data.keys().hasOnly(['email', 'subscribedAt'])
+        && isValidEmail(data.email)
+        && data.subscribedAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+
+    // 1. User Profiles (Strict PII Isolation)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId)
+        && isVerifiedUser()
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isVerifiedUser()
+        && isValidUserProfile(incoming(), userId)
+        && (isOwner(userId) || isAdmin())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'phone', 'alternatePhone', 'photoURL', 'dateOfBirth', 'gender', 'dietaryPreference', 'deliveryInstructions', 'defaultPincode', 'defaultCity', 'profileCompleted', 'updatedAt']);
+      allow delete: if isValidId(userId) && isAdmin();
+
+      // 2. Saved Shipping Addresses (Subcollection)
+      match /addresses/{addressId} {
+        allow get: if isValidId(userId) && isValidId(addressId) && (isOwner(userId) || isAdmin());
+        allow list: if isValidId(userId) && (isOwner(userId) || isAdmin());
+        allow create: if isValidId(userId) && isValidId(addressId)
+          && isVerifiedUser()
+          && isOwner(userId)
+          && isValidAddress(incoming(), userId, addressId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isValidId(addressId)
+          && isVerifiedUser()
+          && isOwner(userId)
+          && isValidAddress(incoming(), userId, addressId)
+          && incoming().id == existing().id
+          && incoming().userId == existing().userId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'phone', 'pincode', 'street', 'landmark', 'city', 'state', 'addressType', 'deliveryInstructions', 'isDefault', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(addressId) && isVerifiedUser() && isOwner(userId);
+      }
+
+      // 3. Persistent Shopping Cart (Subcollection)
+      match /cart/{itemId} {
+        allow get: if isValidId(userId) && isValidId(itemId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId);
+        allow create: if isValidId(userId) && isValidId(itemId)
+          && isVerifiedUser()
+          && isOwner(userId)
+          && isValidCartItem(incoming(), userId, itemId)
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isValidId(itemId)
+          && isVerifiedUser()
+          && isOwner(userId)
+          && isValidCartItem(incoming(), userId, itemId)
+          && incoming().id == existing().id
+          && incoming().userId == existing().userId
+          && incoming().productId == existing().productId
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['quantity', 'savedForLater', 'price', 'mrp', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(itemId) && isVerifiedUser() && isOwner(userId);
+      }
+
+      // 4. Persistent Wishlist (Subcollection)
+      match /wishlist/{productId} {
+        allow get: if isValidId(userId) && isValidId(productId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId);
+        allow create: if isValidId(userId) && isValidId(productId)
+          && isVerifiedUser()
+          && isOwner(userId)
+          && isValidWishlistItem(incoming(), userId, productId)
+          && incoming().addedAt == request.time;
+        allow update: if false;
+        allow delete: if isValidId(userId) && isValidId(productId) && isVerifiedUser() && isOwner(userId);
+      }
+    }
+
+    // 5. Public Marketplace Product Catalog (Admin-managed writes)
+    match /products/{productId} {
+      allow get: if isValidId(productId);
+      allow list: if true;
+      allow create: if isValidId(productId)
+        && isAdmin()
+        && isValidProduct(incoming(), productId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(productId)
+        && isAdmin()
+        && isValidProduct(incoming(), productId)
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'brand', 'category', 'dietary', 'unitLabel', 'deliveryMinutes', 'description', 'highlights', 'specs', 'images', 'mrp', 'price', 'stock', 'rating', 'reviewCount', 'variants', 'isDealOfDay', 'isBestSeller', 'updatedAt']);
+      allow delete: if isValidId(productId) && isAdmin();
+
+      // 6. Product Reviews Subcollection
+      match /reviews/{reviewId} {
+        allow get: if isValidId(productId) && isValidId(reviewId);
+        allow list: if isValidId(productId);
+        allow create: if isValidId(productId) && isValidId(reviewId)
+          && isVerifiedUser()
+          && isValidReview(incoming(), productId, reviewId)
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/products/$(productId));
+        allow update: if false;
+        allow delete: if isValidId(productId) && isValidId(reviewId)
+          && isVerifiedUser()
+          && (existing().userId == request.auth.uid || isAdmin());
+      }
+    }
+
+    // 7. Customer Orders (RBAC + Lifecycle State Locks)
+    match /orders/{orderId} {
+      allow get: if isValidId(orderId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isValidId(orderId)
+        && isVerifiedUser()
+        && isValidOrder(incoming(), orderId)
+        && incoming().userId == request.auth.uid
+        && incoming().status == 'Ordered'
+        && incoming().paymentStatus in ['Paid', 'Pending']
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(orderId)
+        && isVerifiedUser()
+        && isValidOrder(incoming(), orderId)
+        && incoming().id == existing().id
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1: Admin Fulfillment Update
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'paymentStatus', 'statusHistory', 'estimatedDelivery', 'updatedAt']))
+          ||
+          // Action 2: Customer Cancel before Shipment
+          (existing().userId == request.auth.uid
+            && existing().status in ['Ordered', 'Packed']
+            && incoming().status == 'Cancelled'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'statusHistory', 'updatedAt']))
+          ||
+          // Action 3: Customer Request Return on Delivered Order
+          (existing().userId == request.auth.uid
+            && existing().status == 'Delivered'
+            && incoming().status == 'Return Requested'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'statusHistory', 'updatedAt']))
+        );
+      allow delete: if isValidId(orderId) && isAdmin();
+    }
+
+    // 8. Seller / Admin Registry
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId)
+        && isAdmin()
+        && isValidAdminUser(incoming(), userId)
+        && incoming().grantedAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    // 9. Newsletter Subscribers
+    match /newsletter/{subscriberId} {
+      allow get: if isValidId(subscriberId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(subscriberId)
+        && isValidNewsletterSubscriber(incoming())
+        && incoming().subscribedAt == request.time;
+      allow update, delete: if isAdmin();
+    }
+  }
+}

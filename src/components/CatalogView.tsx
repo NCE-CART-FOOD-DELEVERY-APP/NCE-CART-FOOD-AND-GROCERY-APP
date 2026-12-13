@@ -1,9 +1,12 @@
 import React, { useMemo } from 'react';
 import { ArrowLeft, Search, SlidersHorizontal, Star, X } from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
 import { useStore } from '../context/StoreContext';
 import { CATEGORIES, type CategoryName, type SortOption } from '../types';
 import { formatINR, getDiscountPercent } from '../utils/format';
+import { searchProductsWithCorrection } from '../utils/searchCorrection';
 import { ProductCard } from './ProductCard';
+import { ServiceWaitlistCard } from './ServiceWaitlistCard';
 
 export const CatalogView: React.FC = () => {
   const {
@@ -16,6 +19,10 @@ export const CatalogView: React.FC = () => {
     openOverlay,
     closeOverlay,
     goBack,
+    deliveryLocation,
+    storefrontsLoaded,
+    isCurrentLocationServiceable,
+    closedStorefrontsAtLocation,
   } = useStore();
   const mobileFiltersOpen = activeOverlay === 'mobileFilters';
 
@@ -27,9 +34,21 @@ export const CatalogView: React.FC = () => {
     return Array.from(new Set(scoped.map((p) => p.brand))).sort();
   }, [products, filters.category]);
 
-  const filteredProducts = useMemo(() => {
-    const q = filters.searchQuery.trim().toLowerCase();
-    const list = products.filter((p) => {
+  const availableShops = useMemo(() => {
+    const scoped =
+      filters.category === 'All'
+        ? products
+        : products.filter((p) => p.category === filters.category);
+    const seen = new Set<string>();
+    for (const p of scoped) {
+      const label = (p.shopName || p.brand || '').trim();
+      if (label) seen.add(label);
+    }
+    return Array.from(seen).sort();
+  }, [products, filters.category]);
+
+  const searchResult = useMemo(() => {
+    const scoped = products.filter((p) => {
       if (filters.category !== 'All' && p.category !== filters.category) return false;
       if (filters.dealsOnly && !p.isDealOfDay) return false;
       if (filters.inStockOnly && p.stock <= 0) return false;
@@ -38,21 +57,24 @@ export const CatalogView: React.FC = () => {
       if (p.price > filters.maxPrice) return false;
       if (p.rating < filters.minRating) return false;
       if (getDiscountPercent(p.mrp, p.price) < filters.minDiscount) return false;
+      if (
+        filters.selectedShop &&
+        (p.shopName || p.brand || '').trim() !== filters.selectedShop
+      ) {
+        return false;
+      }
       if (filters.selectedBrands.length > 0 && !filters.selectedBrands.includes(p.brand)) {
         return false;
       }
-      if (q) {
-        const matchesSearch =
-          p.title.toLowerCase().includes(q) ||
-          p.category.toLowerCase().includes(q) ||
-          p.description.toLowerCase().includes(q) ||
-          p.brand.toLowerCase().includes(q) ||
-          (p.dietary || '').toLowerCase().includes(q) ||
-          (p.unitLabel || '').toLowerCase().includes(q);
-        if (!matchesSearch) return false;
-      }
       return true;
     });
+
+    return searchProductsWithCorrection(scoped, filters.searchQuery);
+  }, [products, filters]);
+
+  const filteredProducts = useMemo(() => {
+    const list = searchResult.items;
+    const hasQuery = filters.searchQuery.trim().length > 0;
 
     switch (filters.sortBy) {
       case 'price_asc':
@@ -64,9 +86,11 @@ export const CatalogView: React.FC = () => {
       case 'newest':
         return [...list].reverse();
       default:
-        return [...list].sort((a, b) => (b.isBestSeller ? 1 : 0) - (a.isBestSeller ? 1 : 0));
+        return hasQuery
+          ? list
+          : [...list].sort((a, b) => (b.isBestSeller ? 1 : 0) - (a.isBestSeller ? 1 : 0));
     }
-  }, [products, filters]);
+  }, [searchResult.items, filters.sortBy, filters.searchQuery]);
 
   const toggleBrand = (brand: string) => {
     setFilters((prev) => ({
@@ -81,6 +105,7 @@ export const CatalogView: React.FC = () => {
     filters.category !== 'All' ||
     filters.searchQuery.trim() !== '' ||
     filters.selectedBrands.length > 0 ||
+    filters.selectedShop !== '' ||
     filters.minRating > 0 ||
     filters.minDiscount > 0 ||
     filters.maxPrice < 2000 ||
@@ -244,7 +269,16 @@ export const CatalogView: React.FC = () => {
   );
 
   return (
-    <main className="max-w-[1440px] mx-auto px-4 lg:px-8 py-6 pb-24 space-y-5">
+    <main className="max-w-[1440px] mx-auto px-3 sm:px-4 lg:px-8 py-4 sm:py-6 pb-24 space-y-4 sm:space-y-5">
+      {storefrontsLoaded && !isCurrentLocationServiceable && (
+        <ServiceWaitlistCard
+          pincode={deliveryLocation.pincode}
+          city={deliveryLocation.city}
+          closedShopNames={closedStorefrontsAtLocation.map((s) => s.shopName)}
+          compact
+        />
+      )}
+
       {/* Horizontal Category Switcher (Swiggy/Zomato Menu Tabs) */}
       <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
         {(['All', ...CATEGORIES] as const).map((cat) => {
@@ -265,6 +299,48 @@ export const CatalogView: React.FC = () => {
           );
         })}
       </div>
+
+      {/* Restaurants & Kitchens Quick Filter Strip */}
+      {availableShops.length > 1 && (
+        <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
+          <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-500 whitespace-nowrap shrink-0 pr-1">
+            Kitchens:
+          </span>
+          <button
+            type="button"
+            onClick={() => setFilters((prev) => ({ ...prev, selectedShop: '' }))}
+            className={`px-3 py-1.5 rounded-xl border text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+              !filters.selectedShop
+                ? 'bg-[#FC8019] border-[#FC8019] text-white'
+                : 'bg-white border-zinc-200 text-zinc-700 hover:border-zinc-400'
+            }`}
+          >
+            All Kitchens
+          </button>
+          {availableShops.map((shopLabel) => {
+            const active = filters.selectedShop === shopLabel;
+            return (
+              <button
+                key={shopLabel}
+                type="button"
+                onClick={() =>
+                  setFilters((prev) => ({
+                    ...prev,
+                    selectedShop: prev.selectedShop === shopLabel ? '' : shopLabel,
+                  }))
+                }
+                className={`px-3 py-1.5 rounded-xl border text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                  active
+                    ? 'bg-[#15803D] border-[#15803D] text-white'
+                    : 'bg-white border-zinc-200 text-zinc-700 hover:border-zinc-400'
+                }`}
+              >
+                {shopLabel}
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       <div className="flex flex-col lg:flex-row gap-6 items-start">
         {/* Desktop Sidebar Filters */}
@@ -374,6 +450,27 @@ export const CatalogView: React.FC = () => {
                 </button>
               )}
             </div>
+
+            {searchResult.wasCorrected && (
+              <div className="flex items-center justify-between gap-3 flex-wrap px-3.5 py-2.5 rounded-xl bg-orange-50/70 border border-orange-200/80 text-xs text-zinc-700">
+                <span>
+                  Showing results for{' '}
+                  <strong className="text-zinc-900">&ldquo;{searchResult.correctedQuery}&rdquo;</strong>{' '}
+                  <span className="text-zinc-500">
+                    · auto-corrected from &ldquo;{searchResult.originalQuery}&rdquo;
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setFilters((prev) => ({ ...prev, searchQuery: searchResult.correctedQuery }))
+                  }
+                  className="font-semibold text-[#FC8019] hover:underline cursor-pointer whitespace-nowrap"
+                >
+                  Update search text
+                </button>
+              </div>
+            )}
           </div>
 
           {/* Active Filter Controls */}
@@ -396,6 +493,16 @@ export const CatalogView: React.FC = () => {
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white border border-zinc-300 rounded-xl text-xs font-medium text-zinc-700 hover:border-zinc-400 cursor-pointer"
                 >
                   &ldquo;{filters.searchQuery}&rdquo;
+                  <X className="w-3.5 h-3.5 text-zinc-400" />
+                </button>
+              )}
+              {filters.selectedShop && (
+                <button
+                  type="button"
+                  onClick={() => setFilters((prev) => ({ ...prev, selectedShop: '' }))}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white border border-zinc-300 rounded-xl text-xs font-medium text-zinc-700 hover:border-zinc-400 cursor-pointer"
+                >
+                  Kitchen: {filters.selectedShop}
                   <X className="w-3.5 h-3.5 text-zinc-400" />
                 </button>
               )}
@@ -476,7 +583,7 @@ export const CatalogView: React.FC = () => {
               </button>
             </div>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-6">
+            <div className="grid grid-cols-2 sm:grid-cols-2 xl:grid-cols-3 gap-3 sm:gap-5 lg:gap-6">
               {filteredProducts.map((product) => (
                 <ProductCard key={product.id} product={product} />
               ))}
@@ -486,32 +593,47 @@ export const CatalogView: React.FC = () => {
       </div>
 
       {/* Mobile Filters Drawer */}
-      {mobileFiltersOpen && (
-        <div className="fixed inset-0 z-50 flex lg:hidden">
-          <div className="fixed inset-0 bg-zinc-950/60" onClick={closeOverlay} />
-          <div className="relative w-80 max-w-[85vw] bg-white h-full p-5 overflow-y-auto z-10 shadow-2xl">
-            <div className="flex items-center justify-between mb-4">
-              <span className="font-display font-bold text-lg text-zinc-900">Filter Menu</span>
+      <AnimatePresence>
+        {mobileFiltersOpen && (
+          <div className="fixed inset-0 z-50 flex lg:hidden">
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.2 }}
+              className="fixed inset-0 bg-zinc-950/60"
+              onClick={closeOverlay}
+            />
+            <motion.div
+              initial={{ x: '-100%' }}
+              animate={{ x: 0 }}
+              exit={{ x: '-100%' }}
+              transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+              className="relative w-80 max-w-[85vw] bg-white h-full p-5 overflow-y-auto z-10 shadow-2xl"
+            >
+              <div className="flex items-center justify-between mb-4">
+                <span className="font-display font-bold text-lg text-zinc-900">Filter Menu</span>
+                <button
+                  type="button"
+                  onClick={closeOverlay}
+                  aria-label="Close filters"
+                  className="p-1.5 rounded-lg hover:bg-zinc-100 cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+              {filterSidebarContent}
               <button
                 type="button"
                 onClick={closeOverlay}
-                aria-label="Close filters"
-                className="p-1.5 rounded-lg hover:bg-zinc-100 cursor-pointer"
+                className="w-full mt-6 py-2.5 bg-[#FC8019] text-white text-sm font-bold rounded-xl cursor-pointer"
               >
-                <X className="w-5 h-5" />
+                Show {filteredProducts.length} Items
               </button>
-            </div>
-            {filterSidebarContent}
-            <button
-              type="button"
-              onClick={closeOverlay}
-              className="w-full mt-6 py-2.5 bg-[#FC8019] text-white text-sm font-bold rounded-xl cursor-pointer"
-            >
-              Show {filteredProducts.length} Items
-            </button>
+            </motion.div>
           </div>
-        </div>
-      )}
+        )}
+      </AnimatePresence>
     </main>
   );
 };

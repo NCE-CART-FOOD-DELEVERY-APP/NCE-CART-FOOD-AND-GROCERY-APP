@@ -8,43 +8,65 @@ export interface DetectedLocation {
   landmark: string;
 }
 
-function getBrowserPosition(): Promise<GeolocationPosition> {
+function requestPosition(options: PositionOptions): Promise<GeolocationPosition> {
   return new Promise((resolve, reject) => {
-    if (typeof navigator === 'undefined' || !('geolocation' in navigator)) {
-      reject(new Error('GPS location is not supported on this device or browser.'));
-      return;
-    }
+    navigator.geolocation.getCurrentPosition(resolve, reject, options);
+  });
+}
 
-    navigator.geolocation.getCurrentPosition(resolve, (err) => {
-      switch (err.code) {
-        case err.PERMISSION_DENIED:
-          reject(
-            new Error(
-              'Location permission denied. Please enable Location access in your phone or browser settings.'
-            )
-          );
-          break;
-        case err.POSITION_UNAVAILABLE:
-          reject(
-            new Error(
-              'Unable to detect location signal. Please turn on device GPS / Location and try again.'
-            )
-          );
-          break;
-        case err.TIMEOUT:
-          reject(
-            new Error('Location request timed out. Please try again or enter your 6-digit pincode.')
-          );
-          break;
-        default:
-          reject(new Error('Could not fetch GPS location. Please enter your pincode manually.'));
-      }
-    }, {
+function formatGeolocationError(err: GeolocationPositionError): Error {
+  if (err.code === err.PERMISSION_DENIED) {
+    const msg = (err.message || '').toLowerCase();
+    if (msg.includes('permissions policy') || msg.includes('disabled in this document')) {
+      return new Error(
+        'Location access is blocked in this preview frame. Please open the app in a full browser tab or enter your 6-digit pincode manually.'
+      );
+    }
+    return new Error(
+      'Location permission was blocked. Click the lock/site-settings icon in your browser address bar, set Location to Allow, and try again.'
+    );
+  }
+  if (err.code === err.POSITION_UNAVAILABLE) {
+    return new Error(
+      'Unable to detect location signal. Please turn on device GPS / Location and try again.'
+    );
+  }
+  if (err.code === err.TIMEOUT) {
+    return new Error('Location request timed out. Please try again or enter your 6-digit pincode.');
+  }
+  return new Error('Could not fetch GPS location. Please enter your pincode manually.');
+}
+
+async function getBrowserPosition(): Promise<GeolocationPosition> {
+  if (typeof navigator === 'undefined' || !('geolocation' in navigator)) {
+    throw new Error('GPS location is not supported on this device or browser.');
+  }
+
+  try {
+    return await requestPosition({
       enableHighAccuracy: true,
-      timeout: 12000,
+      timeout: 10000,
       maximumAge: 60000,
     });
-  });
+  } catch (firstErr) {
+    const geoErr = firstErr as GeolocationPositionError;
+    if (
+      geoErr &&
+      typeof geoErr.code === 'number' &&
+      (geoErr.code === geoErr.POSITION_UNAVAILABLE || geoErr.code === geoErr.TIMEOUT)
+    ) {
+      try {
+        return await requestPosition({
+          enableHighAccuracy: false,
+          timeout: 10000,
+          maximumAge: 300000,
+        });
+      } catch (fallbackErr) {
+        throw formatGeolocationError(fallbackErr as GeolocationPositionError);
+      }
+    }
+    throw formatGeolocationError(geoErr);
+  }
 }
 
 function cleanIndianPincode(raw?: string | null): string {

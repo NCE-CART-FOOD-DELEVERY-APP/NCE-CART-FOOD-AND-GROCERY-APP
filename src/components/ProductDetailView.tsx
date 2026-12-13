@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Check,
@@ -11,10 +11,12 @@ import {
   Truck,
   Zap,
 } from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
 import { DEFAULT_PRODUCT_REVIEWS } from '../data/seedProducts';
 import { useStore } from '../context/StoreContext';
 import { addProductReview, subscribeReviews } from '../services/marketplaceService';
 import type { Review } from '../types';
+import { triggerFlyToCart } from '../utils/flyToCart';
 import {
   formatDateTime,
   formatExpressEta,
@@ -24,6 +26,7 @@ import {
 } from '../utils/format';
 import { DietaryMark } from './ProductCard';
 import { ProductImage } from './ProductImage';
+import { ServiceWaitlistCard } from './ServiceWaitlistCard';
 
 export const ProductDetailView: React.FC = () => {
   const {
@@ -39,6 +42,9 @@ export const ProductDetailView: React.FC = () => {
     isInWishlist,
     deliveryLocation,
     setDeliveryPincode,
+    storefrontsLoaded,
+    checkPincodeServiceability,
+    isProductAvailableAtLocation,
     setShowAuthModal,
     notify,
   } = useStore();
@@ -60,6 +66,7 @@ export const ProductDetailView: React.FC = () => {
   const [reviewTitle, setReviewTitle] = useState('');
   const [reviewComment, setReviewComment] = useState('');
   const [submittingReview, setSubmittingReview] = useState(false);
+  const heroImageRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setActiveImageIdx(0);
@@ -99,6 +106,8 @@ export const ProductDetailView: React.FC = () => {
   const variantLabel = activeVariant
     ? [activeVariant.colorName, activeVariant.optionLabel].filter(Boolean).join(' · ')
     : undefined;
+  const pinServiceInfo = checkPincodeServiceability(pinStatus.pincode);
+  const productAvailableAtLocation = !storefrontsLoaded || isProductAvailableAtLocation(product, deliveryLocation.pincode);
 
   const displayedReviews: Review[] = useMemo(() => {
     const seeded = (DEFAULT_PRODUCT_REVIEWS[product.id] || []).map((r) => ({
@@ -148,6 +157,16 @@ export const ProductDetailView: React.FC = () => {
 
   const handleAddToCart = async () => {
     if (effectiveStock <= 0) return;
+    if (storefrontsLoaded && !productAvailableAtLocation) {
+      notify('No service available here. We will inform you when we will be available.', 'error');
+      return;
+    }
+    triggerFlyToCart({
+      sourceEl: heroImageRef.current,
+      imageSrc: product.images[activeImageIdx] || product.images[0],
+      title: product.title,
+      category: product.category,
+    });
     await addToCart(product, {
       variantLabel,
       price: effectivePrice,
@@ -158,6 +177,10 @@ export const ProductDetailView: React.FC = () => {
 
   const handleBuyNow = async () => {
     if (effectiveStock <= 0) return;
+    if (storefrontsLoaded && !productAvailableAtLocation) {
+      notify('No service available here. We will inform you when we will be available.', 'error');
+      return;
+    }
     await addToCart(product, {
       variantLabel,
       price: effectivePrice,
@@ -203,7 +226,7 @@ export const ProductDetailView: React.FC = () => {
   };
 
   return (
-    <main className="max-w-[1440px] mx-auto px-4 lg:px-8 py-6 pb-24 lg:pb-12">
+    <main className="max-w-[1440px] mx-auto px-3 sm:px-4 lg:px-8 py-4 sm:py-6 pb-24 lg:pb-12">
       {/* Breadcrumb */}
       <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-xs text-zinc-500 mb-5 flex-wrap">
         <button
@@ -233,6 +256,7 @@ export const ProductDetailView: React.FC = () => {
         {/* Left: Image Gallery */}
         <div className="lg:col-span-5 lg:sticky lg:top-24 space-y-3">
           <div
+            ref={heroImageRef}
             onMouseMove={(e) => {
               const rect = e.currentTarget.getBoundingClientRect();
               const x = ((e.clientX - rect.left) / rect.width) * 100;
@@ -253,33 +277,51 @@ export const ProductDetailView: React.FC = () => {
               }
               className="w-full h-full transition-transform duration-150"
             >
-              <ProductImage
-                src={product.images[activeImageIdx] || product.images[0]}
-                alt={product.title}
-                category={product.category}
-                title={product.title}
-                className="w-full h-full object-cover"
-              />
+              <AnimatePresence mode="wait" initial={false}>
+                <motion.div
+                  key={`${product.id}_${activeImageIdx}`}
+                  initial={{ opacity: 0.35 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0.35 }}
+                  transition={{ duration: 0.18 }}
+                  className="w-full h-full"
+                >
+                  <ProductImage
+                    src={product.images[activeImageIdx] || product.images[0]}
+                    alt={product.title}
+                    category={product.category}
+                    title={product.title}
+                    className="w-full h-full object-cover"
+                  />
+                </motion.div>
+              </AnimatePresence>
             </div>
 
-            <button
+            <motion.button
               type="button"
+              whileTap={{ scale: 0.85 }}
               onClick={() => toggleWishlist(product)}
               aria-label={wishlisted ? 'Remove from saved items' : 'Save item'}
               className="absolute top-3 right-3 w-10 h-10 rounded-full bg-white/95 shadow-sm flex items-center justify-center text-zinc-700 hover:text-[#E23744] cursor-pointer"
             >
-              <Heart className={`w-5 h-5 ${wishlisted ? 'fill-[#E23744] text-[#E23744]' : ''}`} />
-            </button>
+              <motion.span
+                className="inline-flex"
+                animate={wishlisted ? { scale: [1, 1.35, 0.92, 1] } : { scale: 1 }}
+                transition={{ duration: 0.32 }}
+              >
+                <Heart className={`w-5 h-5 ${wishlisted ? 'fill-[#E23744] text-[#E23744]' : ''}`} />
+              </motion.span>
+            </motion.button>
           </div>
 
           {product.images.length > 1 && (
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-3 overflow-x-auto pb-1 no-scrollbar">
               {product.images.map((img, idx) => (
                 <button
                   key={`${img}_${idx}`}
                   type="button"
                   onClick={() => setActiveImageIdx(idx)}
-                  className={`w-20 h-16 rounded-xl overflow-hidden border-2 transition-all cursor-pointer bg-zinc-100 ${
+                  className={`w-20 h-16 shrink-0 rounded-xl overflow-hidden border-2 transition-all cursor-pointer bg-zinc-100 ${
                     activeImageIdx === idx
                       ? 'border-[#FC8019] ring-2 ring-[#FC8019]/20'
                       : 'border-zinc-200 hover:border-zinc-300'
@@ -299,8 +341,8 @@ export const ProductDetailView: React.FC = () => {
         </div>
 
         {/* Right: Contiguous Purchase Module + Highlights + Specs */}
-        <div className="lg:col-span-7 space-y-8">
-          <div className="bg-white border border-zinc-200/90 rounded-2xl p-6 sm:p-8 space-y-6">
+        <div className="lg:col-span-7 space-y-6 sm:space-y-8">
+          <div className="bg-white border border-zinc-200/90 rounded-2xl p-4 sm:p-8 space-y-5 sm:space-y-6">
             <div>
               <div className="flex items-center justify-between gap-3 flex-wrap">
                 <button
@@ -403,24 +445,26 @@ export const ProductDetailView: React.FC = () => {
 
             {/* Primary CTA Buttons (Desktop) */}
             <div className="hidden sm:grid grid-cols-2 gap-3 pt-1">
-              <button
+              <motion.button
                 type="button"
-                disabled={effectiveStock <= 0}
+                whileTap={{ scale: 0.96 }}
+                disabled={effectiveStock <= 0 || (storefrontsLoaded && !productAvailableAtLocation)}
                 onClick={handleAddToCart}
                 className="h-12 px-5 bg-[#15803D] hover:bg-[#166534] disabled:bg-zinc-200 disabled:text-zinc-400 text-white font-bold text-sm rounded-xl flex items-center justify-center gap-2 transition-colors cursor-pointer"
               >
                 <ShoppingBag className="w-4 h-4" />
-                Add to Cart
-              </button>
-              <button
+                {storefrontsLoaded && !productAvailableAtLocation ? 'No Service Here' : 'Add to Cart'}
+              </motion.button>
+              <motion.button
                 type="button"
-                disabled={effectiveStock <= 0}
+                whileTap={{ scale: 0.96 }}
+                disabled={effectiveStock <= 0 || (storefrontsLoaded && !productAvailableAtLocation)}
                 onClick={handleBuyNow}
                 className="h-12 px-5 bg-[#FC8019] hover:bg-[#E86F0C] disabled:bg-zinc-200 disabled:text-zinc-400 text-white font-bold text-sm rounded-xl flex items-center justify-center gap-2 transition-colors cursor-pointer"
               >
                 <Zap className="w-4 h-4" />
-                Order Now
-              </button>
+                {storefrontsLoaded && !productAvailableAtLocation ? 'Unavailable at Pincode' : 'Order Now'}
+              </motion.button>
             </div>
 
             {/* Pincode Delivery Checker */}
@@ -448,24 +492,33 @@ export const ProductDetailView: React.FC = () => {
                 </form>
               </div>
               {pinError && <p className="text-xs text-rose-600">{pinError}</p>}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-zinc-700">
-                <div className="flex items-center gap-2">
-                  <Truck className="w-4 h-4 text-[#15803D] shrink-0" />
-                  <span>
-                    Express delivery{' '}
-                    <strong>{formatExpressEta(product.deliveryMinutes || pinStatus.estimatedMinutes)}</strong> to{' '}
-                    {pinStatus.city}
-                  </span>
+              {storefrontsLoaded && (!pinServiceInfo.isServiceable || !productAvailableAtLocation) ? (
+                <ServiceWaitlistCard
+                  pincode={pinStatus.pincode}
+                  city={pinStatus.city}
+                  closedShopNames={pinServiceInfo.closedStorefronts.map((s) => s.shopName)}
+                  compact
+                />
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-zinc-700">
+                  <div className="flex items-center gap-2">
+                    <Truck className="w-4 h-4 text-[#15803D] shrink-0" />
+                    <span>
+                      Express delivery{' '}
+                      <strong>{formatExpressEta(product.deliveryMinutes || pinStatus.estimatedMinutes)}</strong> to{' '}
+                      {pinStatus.city} ({pinStatus.pincode})
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <ShieldCheck className="w-4 h-4 text-[#FC8019] shrink-0" />
+                    <span>
+                      {pinStatus.codAvailable
+                        ? 'Cash / UPI on Delivery Available'
+                        : 'Prepaid UPI / Card Only for this zone'}
+                    </span>
+                  </div>
                 </div>
-                <div className="flex items-center gap-2">
-                  <ShieldCheck className="w-4 h-4 text-[#FC8019] shrink-0" />
-                  <span>
-                    {pinStatus.codAvailable
-                      ? 'Cash / UPI on Delivery Available'
-                      : 'Prepaid UPI / Card Only for this zone'}
-                  </span>
-                </div>
-              </div>
+              )}
             </div>
 
             {/* Description & Highlights */}
@@ -645,22 +698,24 @@ export const ProductDetailView: React.FC = () => {
           {discount > 0 && <p className="text-[11px] text-[#15803D] font-bold">{discount}% off</p>}
         </div>
         <div className="flex items-center gap-2">
-          <button
+          <motion.button
             type="button"
-            disabled={effectiveStock <= 0}
+            whileTap={{ scale: 0.95 }}
+            disabled={effectiveStock <= 0 || (storefrontsLoaded && !productAvailableAtLocation)}
             onClick={handleAddToCart}
-            className="px-4 py-2.5 bg-[#15803D] text-white text-xs font-bold rounded-xl"
+            className="px-4 py-2.5 bg-[#15803D] disabled:bg-zinc-200 disabled:text-zinc-400 text-white text-xs font-bold rounded-xl"
           >
-            Add to Cart
-          </button>
-          <button
+            {storefrontsLoaded && !productAvailableAtLocation ? 'No Service' : 'Add to Cart'}
+          </motion.button>
+          <motion.button
             type="button"
-            disabled={effectiveStock <= 0}
+            whileTap={{ scale: 0.95 }}
+            disabled={effectiveStock <= 0 || (storefrontsLoaded && !productAvailableAtLocation)}
             onClick={handleBuyNow}
-            className="px-4 py-2.5 bg-[#FC8019] text-white text-xs font-bold rounded-xl"
+            className="px-4 py-2.5 bg-[#FC8019] disabled:bg-zinc-200 disabled:text-zinc-400 text-white text-xs font-bold rounded-xl"
           >
             Order Now
-          </button>
+          </motion.button>
         </div>
       </div>
     </main>

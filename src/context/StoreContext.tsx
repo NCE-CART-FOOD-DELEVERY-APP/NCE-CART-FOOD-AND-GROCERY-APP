@@ -3,13 +3,25 @@ import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebas
 import { SEED_PRODUCTS } from '../data/seedProducts';
 import { auth, googleProvider } from '../lib/firebase';
 import {
+  acceptOrderByShop,
   checkIsAdmin,
+  claimOrderForDelivery,
   clearActiveCart,
   removeCartItem,
   seedCatalogToFirestore,
   subscribeAddresses,
+  subscribeAllOrdersForAdmin,
+  subscribeBanners,
   subscribeCart,
+  subscribeDealNotifications,
+  subscribeDeliveryQueueForRider,
+  subscribeMyRider,
+  subscribeMyShop,
+  subscribeOpenOrdersForShop,
   subscribeProducts,
+  subscribePublicStorefronts,
+  subscribeRiderAssignedOrders,
+  subscribeShopAcceptedOrders,
   subscribeUserOrders,
   subscribeWishlist,
   toggleWishlistItem,
@@ -22,20 +34,36 @@ import {
   type AppView,
   type CartItem,
   type CategoryName,
+  type DealNotification,
   type DeliveryLocation,
+  type DeliveryPinNotification,
+  type LegalTab,
   type Order,
+  type PincodeServiceabilityInfo,
   type Product,
+  type ProductVariant,
+  type PromoBanner,
+  type RiderAccount,
+  type ShopAccount,
   type SortOption,
+  type Storefront,
   type UserProfile,
   type WishlistItem,
 } from '../types';
-import { lookupPincode, sanitizeId } from '../utils/format';
+import { formatINR, lookupPincode, sanitizeId } from '../utils/format';
+import {
+  initOrderAlertAudioUnlock,
+  playNewOrderVoiceAlert,
+  speakThankYouResponse,
+  stopNewOrderVoiceAlert,
+} from '../utils/soundAlert';
 
 export type AppOverlay =
   | 'auth'
   | 'completeProfile'
   | 'pincode'
   | 'about'
+  | 'legal'
   | 'mobileMenu'
   | 'mobileFilters';
 
@@ -62,6 +90,7 @@ interface CatalogFilterState {
   searchQuery: string;
   category: CategoryName | 'All';
   selectedBrands: string[];
+  selectedShop: string;
   minRating: number;
   minDiscount: number;
   maxPrice: number;
@@ -77,14 +106,78 @@ interface StoreContextValue {
   authReady: boolean;
   userProfile: UserProfile | null;
   isAdmin: boolean;
+  myShop: ShopAccount | null;
+  myShopLoaded: boolean;
+  isActiveShopPartner: boolean;
+  shopOpenOrders: Order[];
+  shopAcceptedOrders: Order[];
+  shopOrderNotifications: Order[];
+  claimingOrderId: string | null;
+  acceptOrderAsShop: (orderId: string) => Promise<boolean>;
+  myRider: RiderAccount | null;
+  myRiderLoaded: boolean;
+  isActiveRider: boolean;
+  riderAvailableOrders: Order[];
+  riderMyOrders: Order[];
+  claimingRiderOrderId: string | null;
+  acceptOrderAsRider: (orderId: string) => Promise<boolean>;
+  requestBrowserNotificationPermission: () => Promise<NotificationPermission | 'unsupported'>;
   products: Product[];
   productsLoading: boolean;
+  banners: PromoBanner[];
+  bannersLoading: boolean;
+  dealNotifications: DealNotification[];
+  activeDealNotifications: DealNotification[];
+  dealNotificationsLoading: boolean;
+  readNotificationIds: string[];
+  deliveryNotifications: DeliveryPinNotification[];
+  readDeliveryNotifIds: string[];
+  adminOrders: Order[];
+  adminOrderNotifications: Order[];
+  readAdminOrderNotifIds: string[];
+  adminSoundEnabled: boolean;
+  toggleAdminSound: () => void;
+  testAdminOrderSound: () => void;
+  unreadNotificationCount: number;
+  liveDealAlert: DealNotification | null;
+  liveDeliveryAlert: DeliveryPinNotification | null;
+  liveAdminOrderAlert: Order | null;
+  liveShopOrderAlert: Order | null;
+  markNotificationRead: (id: string) => void;
+  markDeliveryNotificationRead: (id: string) => void;
+  markAdminOrderNotifRead: (orderId: string) => void;
+  markAllNotificationsRead: () => void;
+  dismissLiveDealAlert: (id: string) => void;
+  dismissLiveDeliveryAlert: (id: string) => void;
+  dismissLiveAdminOrderAlert: (orderId: string) => void;
+  openDealNotification: (notification: DealNotification) => void;
+  openAdminOrderNotification: (orderId: string) => void;
+  openShopOrderNotification: (orderId: string) => void;
+  adminFocusOrderRequest: { orderId: string; seq: number } | null;
+  clearAdminFocusOrderRequest: () => void;
+  shopFocusOrderRequest: { orderId: string; seq: number } | null;
+  clearShopFocusOrderRequest: () => void;
+  appliedCoupon: string;
+  setAppliedCoupon: (code: string) => void;
   catalogSeededInDb: boolean;
   cartItems: CartItem[];
   savedForLaterItems: CartItem[];
   wishlistItems: WishlistItem[];
   addresses: Address[];
   orders: Order[];
+  storefronts: Storefront[];
+  storefrontsLoaded: boolean;
+  availableStorefrontsAtLocation: Storefront[];
+  closedStorefrontsAtLocation: Storefront[];
+  isCurrentLocationServiceable: boolean;
+  serviceableZones: Array<{
+    pincode: string;
+    city: string;
+    shopNames: string[];
+    shopCount: number;
+  }>;
+  checkPincodeServiceability: (pincode: string) => PincodeServiceabilityInfo;
+  isProductAvailableAtLocation: (product: Product, pincode?: string) => boolean;
   deliveryLocation: DeliveryLocation;
   setDeliveryPincode: (pincode: string, override?: { city?: string; state?: string }) => boolean;
   activeView: AppView;
@@ -111,14 +204,29 @@ interface StoreContextValue {
   activeOverlay: AppOverlay | null;
   openOverlay: (overlay: AppOverlay, opts?: { replace?: boolean }) => void;
   closeOverlay: () => void;
+  legalTab: LegalTab;
+  openLegalModal: (tab: LegalTab) => void;
   filters: CatalogFilterState;
   setFilters: React.Dispatch<React.SetStateAction<CatalogFilterState>>;
   resetFilters: () => void;
   recentSearches: string[];
   addRecentSearch: (q: string) => void;
   clearRecentSearches: () => void;
-  addToCart: (product: Product, opts?: { variantLabel?: string; price?: number; mrp?: number; quantity?: number }) => Promise<void>;
+  addToCart: (
+    product: Product,
+    opts?: { variantLabel?: string; price?: number; mrp?: number; quantity?: number; silent?: boolean }
+  ) => Promise<void>;
+  addManyToCart: (
+    entries: Array<{
+      product: Product;
+      variantLabel?: string;
+      price?: number;
+      mrp?: number;
+      quantity?: number;
+    }>
+  ) => Promise<number>;
   updateCartQty: (itemId: string, quantity: number) => Promise<void>;
+  updateCartItemVariant: (itemId: string, product: Product, variant: ProductVariant) => Promise<void>;
   moveCartSavedStatus: (itemId: string, savedForLater: boolean) => Promise<void>;
   deleteFromCart: (itemId: string) => Promise<void>;
   emptyActiveCart: () => Promise<void>;
@@ -130,6 +238,8 @@ interface StoreContextValue {
   setShowAuthModal: (open: boolean) => void;
   showCompleteProfileModal: boolean;
   setShowCompleteProfileModal: (open: boolean) => void;
+  showLoginWelcome: boolean;
+  dismissLoginWelcome: () => void;
   needsProfileCompletion: boolean;
   toasts: ToastMessage[];
   notify: (text: string, tone?: 'success' | 'info' | 'error') => void;
@@ -149,6 +259,7 @@ const DEFAULT_FILTERS: CatalogFilterState = {
   searchQuery: '',
   category: 'All',
   selectedBrands: [],
+  selectedShop: '',
   minRating: 0,
   minDiscount: 0,
   maxPrice: 2000,
@@ -164,6 +275,20 @@ const GUEST_WISHLIST_KEY = 'nce_cart_guest_wishlist_v1';
 const PINCODE_KEY = 'nce_cart_pincode_v1';
 const LOCATION_META_KEY = 'nce_cart_location_meta_v1';
 const RECENT_SEARCH_KEY = 'nce_cart_recent_searches_v1';
+const NAV_STACK_SESSION_KEY = 'nce_cart_nav_stack_v1';
+const READ_DEAL_NOTIFS_KEY = 'nce_cart_read_deal_notifs_v1';
+const DISMISSED_DEAL_POPUPS_KEY = 'nce_cart_dismissed_deal_popups_v1';
+const READ_DELIVERY_NOTIFS_KEY = 'nce_cart_read_delivery_notifs_v1';
+const DISMISSED_DELIVERY_POPUPS_KEY = 'nce_cart_dismissed_delivery_popups_v1';
+const READ_ADMIN_ORDER_NOTIFS_KEY = 'nce_cart_read_admin_order_notifs_v1';
+const DISMISSED_ADMIN_ORDER_POPUPS_KEY = 'nce_cart_dismissed_admin_order_popups_v1';
+const ADMIN_SOUND_ENABLED_KEY = 'nce_cart_admin_sound_enabled_v1';
+
+function normalizeHashString(hash: string): string {
+  const trimmed = (hash || '').trim();
+  if (!trimmed || trimmed === '#') return '#home';
+  return trimmed.startsWith('#') ? trimmed : `#${trimmed}`;
+}
 
 const StoreContext = createContext<StoreContextValue | null>(null);
 
@@ -177,6 +302,8 @@ const VALID_VIEWS = new Set<AppView>([
   'orders',
   'account',
   'admin',
+  'shop',
+  'rider',
 ]);
 
 function buildHashForSnapshot(snap: NavSnapshot): string {
@@ -215,6 +342,7 @@ const VALID_OVERLAYS = new Set<AppOverlay>([
   'completeProfile',
   'pincode',
   'about',
+  'legal',
   'mobileMenu',
   'mobileFilters',
 ]);
@@ -291,6 +419,102 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const [dbProducts, setDbProducts] = useState<Product[]>([]);
   const [productsLoading, setProductsLoading] = useState(true);
+  const [storefronts, setStorefronts] = useState<Storefront[]>([]);
+  const [storefrontsLoaded, setStorefrontsLoaded] = useState(false);
+  const [banners, setBanners] = useState<PromoBanner[]>([]);
+  const [bannersLoading, setBannersLoading] = useState(true);
+  const [dealNotifications, setDealNotifications] = useState<DealNotification[]>([]);
+  const [dealNotificationsLoading, setDealNotificationsLoading] = useState(true);
+  const [readNotificationIds, setReadNotificationIds] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem(READ_DEAL_NOTIFS_KEY);
+      return raw ? (JSON.parse(raw) as string[]) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [dismissedPopupIds, setDismissedPopupIds] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem(DISMISSED_DEAL_POPUPS_KEY);
+      return raw ? (JSON.parse(raw) as string[]) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [readDeliveryNotifIds, setReadDeliveryNotifIds] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem(READ_DELIVERY_NOTIFS_KEY);
+      return raw ? (JSON.parse(raw) as string[]) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [dismissedDeliveryPopupIds, setDismissedDeliveryPopupIds] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem(DISMISSED_DELIVERY_POPUPS_KEY);
+      return raw ? (JSON.parse(raw) as string[]) : [];
+    } catch {
+      return [];
+    }
+  });
+  const seenDeliveryAlertsRef = useRef<Set<string>>(new Set());
+  const ordersSnapshotInitializedRef = useRef(false);
+
+  const [adminOrders, setAdminOrders] = useState<Order[]>([]);
+  const [adminOrdersLoaded, setAdminOrdersLoaded] = useState(false);
+  const [readAdminOrderNotifIds, setReadAdminOrderNotifIds] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem(READ_ADMIN_ORDER_NOTIFS_KEY);
+      return raw ? (JSON.parse(raw) as string[]) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [dismissedAdminOrderPopupIds, setDismissedAdminOrderPopupIds] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem(DISMISSED_ADMIN_ORDER_POPUPS_KEY);
+      return raw ? (JSON.parse(raw) as string[]) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [adminSoundEnabled, setAdminSoundEnabled] = useState<boolean>(() => {
+    try {
+      const raw = localStorage.getItem(ADMIN_SOUND_ENABLED_KEY);
+      return raw === null ? true : raw === 'true';
+    } catch {
+      return true;
+    }
+  });
+  const [adminFocusOrderRequest, setAdminFocusOrderRequest] = useState<{
+    orderId: string;
+    seq: number;
+  } | null>(null);
+  const [shopFocusOrderRequest, setShopFocusOrderRequest] = useState<{
+    orderId: string;
+    seq: number;
+  } | null>(null);
+  const [myShop, setMyShop] = useState<ShopAccount | null>(null);
+  const [myShopLoaded, setMyShopLoaded] = useState(false);
+  const [shopOpenOrders, setShopOpenOrders] = useState<Order[]>([]);
+  const [shopOpenOrdersLoaded, setShopOpenOrdersLoaded] = useState(false);
+  const [shopAcceptedOrders, setShopAcceptedOrders] = useState<Order[]>([]);
+  const [claimingOrderId, setClaimingOrderId] = useState<string | null>(null);
+  const [myRider, setMyRider] = useState<RiderAccount | null>(null);
+  const [myRiderLoaded, setMyRiderLoaded] = useState(false);
+  const [riderAvailableOrders, setRiderAvailableOrders] = useState<Order[]>([]);
+  const [riderMyOrders, setRiderMyOrders] = useState<Order[]>([]);
+  const [claimingRiderOrderId, setClaimingRiderOrderId] = useState<string | null>(null);
+  const [legalTab, setLegalTab] = useState<LegalTab>('privacy');
+  const seenAdminOrderIdsRef = useRef<Set<string>>(new Set());
+  const adminOrdersInitializedRef = useRef(false);
+  const seenShopOpenOrderIdsRef = useRef<Set<string>>(new Set());
+  const shopOpenOrdersInitializedRef = useRef(false);
+  const shouldPlayOrderVoiceRef = useRef(false);
+  const wasVoiceLoopActiveRef = useRef(false);
+  const acknowledgedByUserRef = useRef(false);
+
+  const [appliedCoupon, setAppliedCoupon] = useState('');
   const [hasLoadedDbProducts, setHasLoadedDbProducts] = useState(false);
   const autoSeededRef = useRef(false);
 
@@ -382,11 +606,14 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const pendingBackResolveRef = useRef<(() => void) | null>(null);
   const pendingBackFallbackSnapRef = useRef<NavSnapshot | null>(null);
   const pendingBackFallbackIdxRef = useRef<number>(0);
+  const suppressForwardHashRef = useRef<{ hash: string; seq: number; expiresAt: number } | null>(null);
 
   const showAuthModal = activeOverlay === 'auth';
   const showCompleteProfileModal = activeOverlay === 'completeProfile';
 
   const autoPromptedProfileForUidRef = useRef<string | null>(null);
+  const pendingWelcomeForSignInRef = useRef(false);
+  const [showLoginWelcome, setShowLoginWelcome] = useState(false);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
   const [recentSearches, setRecentSearches] = useState<string[]>(() => {
@@ -406,15 +633,110 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }, 3200);
   }, []);
 
-  // Subscribe to public Firestore product catalog
+  // Unlock Web Audio context on first user gesture so admin order voice alerts play reliably
   useEffect(() => {
-    const unsub = subscribeProducts((items) => {
+    return initOrderAlertAudioUnlock(() => {
+      if (shouldPlayOrderVoiceRef.current) {
+        void playNewOrderVoiceAlert();
+      }
+    });
+  }, []);
+
+  // Subscribe to public Firestore product catalog, promotional banners & live deal notifications
+  useEffect(() => {
+    const unsubProducts = subscribeProducts((items) => {
       setDbProducts(items);
       setHasLoadedDbProducts(true);
       setProductsLoading(false);
     });
-    return () => unsub();
+    const unsubBanners = subscribeBanners((items) => {
+      setBanners(items);
+      setBannersLoading(false);
+    });
+    const unsubNotifications = subscribeDealNotifications((items) => {
+      setDealNotifications(items);
+      setDealNotificationsLoading(false);
+    });
+    const unsubStorefronts = subscribePublicStorefronts((items) => {
+      setStorefronts(items);
+      setStorefrontsLoaded(true);
+    });
+    return () => {
+      unsubProducts();
+      unsubBanners();
+      unsubNotifications();
+      unsubStorefronts();
+    };
   }, []);
+
+  // Subscribe to all customer orders for Admin live order notifications & dashboard
+  useEffect(() => {
+    if (!user || !isAdmin) {
+      setAdminOrders([]);
+      setAdminOrdersLoaded(false);
+      adminOrdersInitializedRef.current = false;
+      seenAdminOrderIdsRef.current.clear();
+      return;
+    }
+
+    const unsubAdminOrders = subscribeAllOrdersForAdmin((items) => {
+      setAdminOrders(items);
+      setAdminOrdersLoaded(true);
+    });
+
+    return () => {
+      unsubAdminOrders();
+    };
+  }, [user, isAdmin]);
+
+  const isActiveShopPartner = Boolean(user && myShop && myShop.status === 'Active');
+  const isActiveRider = Boolean(user && myRider && myRider.status === 'Active');
+
+  // Subscribe to broadcast open orders & claimed orders for Active Shop / Restaurant Partners
+  useEffect(() => {
+    if (!user || !isActiveShopPartner || !myShop) {
+      setShopOpenOrders([]);
+      setShopOpenOrdersLoaded(false);
+      setShopAcceptedOrders([]);
+      shopOpenOrdersInitializedRef.current = false;
+      seenShopOpenOrderIdsRef.current.clear();
+      return;
+    }
+
+    const unsubOpen = subscribeOpenOrdersForShop((items) => {
+      setShopOpenOrders(items);
+      setShopOpenOrdersLoaded(true);
+    });
+    const unsubMine = subscribeShopAcceptedOrders(myShop.id, (items) => {
+      setShopAcceptedOrders(items);
+    });
+
+    return () => {
+      unsubOpen();
+      unsubMine();
+    };
+  }, [user, isActiveShopPartner, myShop]);
+
+  // Subscribe to available pickups & assigned deliveries for Active Delivery Riders
+  useEffect(() => {
+    if (!user || !isActiveRider || !myRider) {
+      setRiderAvailableOrders([]);
+      setRiderMyOrders([]);
+      return;
+    }
+
+    const unsubQueue = subscribeDeliveryQueueForRider((items) => {
+      setRiderAvailableOrders(items);
+    });
+    const unsubAssigned = subscribeRiderAssignedOrders(myRider.id, (items) => {
+      setRiderMyOrders(items);
+    });
+
+    return () => {
+      unsubQueue();
+      unsubAssigned();
+    };
+  }, [user, isActiveRider, myRider]);
 
   // Auth listener & user subscriptions
   useEffect(() => {
@@ -422,6 +744,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     let unsubWishlist: (() => void) | undefined;
     let unsubAddresses: (() => void) | undefined;
     let unsubOrders: (() => void) | undefined;
+    let unsubMyShop: (() => void) | undefined;
+    let unsubMyRider: (() => void) | undefined;
 
     const unsubAuth = onAuthStateChanged(auth, async (firebaseUser) => {
       setUser(firebaseUser);
@@ -431,10 +755,14 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       unsubWishlist?.();
       unsubAddresses?.();
       unsubOrders?.();
+      unsubMyShop?.();
+      unsubMyRider?.();
 
       if (firebaseUser) {
         setProfileLoaded(false);
         setAddressesLoaded(false);
+        setMyShopLoaded(false);
+        setMyRiderLoaded(false);
         try {
           const profile = await upsertUserProfile(
             firebaseUser.uid,
@@ -479,18 +807,33 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             setAddressesLoaded(true);
           });
           unsubOrders = subscribeUserOrders(firebaseUser.uid, setOrders);
+          unsubMyShop = subscribeMyShop(firebaseUser.uid, (shopDoc) => {
+            setMyShop(shopDoc);
+            setMyShopLoaded(true);
+          });
+          unsubMyRider = subscribeMyRider(firebaseUser.uid, (riderDoc) => {
+            setMyRider(riderDoc);
+            setMyRiderLoaded(true);
+          });
         } catch (err) {
           console.error('Error initializing signed-in user state:', err);
           setProfileLoaded(true);
           setAddressesLoaded(true);
+          setMyShopLoaded(true);
+          setMyRiderLoaded(true);
         }
       } else {
         setUserProfile(null);
         setProfileLoaded(false);
         setIsAdmin(false);
+        setMyShop(null);
+        setMyShopLoaded(false);
+        setMyRider(null);
+        setMyRiderLoaded(false);
         setAddresses([]);
         setAddressesLoaded(false);
         setOrders([]);
+        setShowLoginWelcome(false);
         if (snapshotRef.current.overlay === 'completeProfile') {
           const cleared: NavSnapshot = {
             ...snapshotRef.current,
@@ -523,6 +866,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       unsubWishlist?.();
       unsubAddresses?.();
       unsubOrders?.();
+      unsubMyShop?.();
+      unsubMyRider?.();
     };
   }, []);
 
@@ -537,12 +882,14 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     if (
       user &&
       needsProfileCompletion &&
+      !showLoginWelcome &&
+      !pendingWelcomeForSignInRef.current &&
       autoPromptedProfileForUidRef.current !== user.uid
     ) {
       autoPromptedProfileForUidRef.current = user.uid;
       openOverlay('completeProfile');
     }
-  }, [user, needsProfileCompletion]);
+  }, [user, needsProfileCompletion, showLoginWelcome]);
 
   const validDbProducts = useMemo(
     () => dbProducts.filter((p) => CATEGORIES.includes(p.category)),
@@ -554,7 +901,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     [dbProducts]
   );
 
-  const CATALOG_RELEASE_MS = Date.parse('2026-12-02T22:07:30-08:00');
+  const CATALOG_RELEASE_MS = Date.parse('2026-12-12T07:10:00-08:00');
 
   const isStaleSeedDoc = useCallback((dp: Product, sp?: Product): boolean => {
     if (!sp) return false;
@@ -622,13 +969,113 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const cartItems = useMemo(() => cart.filter((i) => !i.savedForLater), [cart]);
   const savedForLaterItems = useMemo(() => cart.filter((i) => i.savedForLater), [cart]);
 
+  const checkPincodeServiceability = useCallback(
+    (pincode: string): PincodeServiceabilityInfo => {
+      const clean = pincode.replace(/\D/g, '').slice(0, 6);
+      const isValid = /^[1-9][0-9]{5}$/.test(clean);
+      const pinInfo = isValid ? lookupPincode(clean) : null;
+      if (!isValid) {
+        return {
+          pincode: clean,
+          isValid: false,
+          isServiceable: false,
+          availableStorefronts: [],
+          closedStorefronts: [],
+          city: '',
+          state: '',
+        };
+      }
+      const matchingActive = storefronts.filter((sf) => {
+        if (sf.status !== 'Active') return false;
+        const list =
+          Array.isArray(sf.serviceablePincodes) && sf.serviceablePincodes.length > 0
+            ? sf.serviceablePincodes
+            : [sf.pincode];
+        return sf.pincode === clean || list.includes(clean);
+      });
+      const availableStorefronts = matchingActive.filter((sf) => sf.isOpen);
+      const closedStorefronts = matchingActive.filter((sf) => !sf.isOpen);
+      return {
+        pincode: clean,
+        isValid: true,
+        isServiceable: availableStorefronts.length > 0,
+        availableStorefronts,
+        closedStorefronts,
+        city:
+          availableStorefronts[0]?.city ||
+          closedStorefronts[0]?.city ||
+          pinInfo?.city ||
+          'India',
+        state: pinInfo?.state || 'India',
+      };
+    },
+    [storefronts]
+  );
+
+  const currentLocationService = useMemo(
+    () => checkPincodeServiceability(deliveryLocation.pincode),
+    [checkPincodeServiceability, deliveryLocation.pincode]
+  );
+
+  const serviceableZones = useMemo(() => {
+    const zoneMap = new Map<
+      string,
+      { pincode: string; city: string; shopNames: string[]; shopCount: number }
+    >();
+    for (const sf of storefronts) {
+      if (sf.status !== 'Active' || !sf.isOpen) continue;
+      const pins =
+        Array.isArray(sf.serviceablePincodes) && sf.serviceablePincodes.length > 0
+          ? sf.serviceablePincodes
+          : [sf.pincode];
+      for (const pin of pins) {
+        if (!/^[1-9][0-9]{5}$/.test(pin)) continue;
+        const existing = zoneMap.get(pin);
+        if (existing) {
+          if (!existing.shopNames.includes(sf.shopName)) {
+            existing.shopNames.push(sf.shopName);
+            existing.shopCount = existing.shopNames.length;
+          }
+        } else {
+          zoneMap.set(pin, {
+            pincode: pin,
+            city: sf.city || lookupPincode(pin)?.city || 'India',
+            shopNames: [sf.shopName],
+            shopCount: 1,
+          });
+        }
+      }
+    }
+    return Array.from(zoneMap.values()).sort(
+      (a, b) => b.shopCount - a.shopCount || a.pincode.localeCompare(b.pincode)
+    );
+  }, [storefronts]);
+
+  const isProductAvailableAtLocation = useCallback(
+    (product: Product, pincode?: string): boolean => {
+      if (!storefrontsLoaded) return true;
+      const info = checkPincodeServiceability(pincode || deliveryLocation.pincode);
+      if (!info.isServiceable) return false;
+      if (product.shopId) {
+        return info.availableStorefronts.some((sf) => sf.id === product.shopId);
+      }
+      return true;
+    },
+    [storefrontsLoaded, checkPincodeServiceability, deliveryLocation.pincode]
+  );
+
   const setDeliveryPincode = useCallback(
     (pincode: string, override?: { city?: string; state?: string }) => {
       const found = lookupPincode(pincode);
       if (!found) return false;
+      const serviceInfo = checkPincodeServiceability(found.pincode);
       const loc: DeliveryLocation = {
         ...found,
-        city: override?.city?.trim() || found.city,
+        city:
+          override?.city?.trim() ||
+          serviceInfo.availableStorefronts[0]?.city ||
+          serviceInfo.closedStorefronts[0]?.city ||
+          found.city,
         state: override?.state?.trim() || found.state,
       };
       setDeliveryLocation(loc);
@@ -641,10 +1088,17 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       } else {
         localStorage.removeItem(LOCATION_META_KEY);
       }
-      notify(`Delivery location updated to ${loc.city} (${loc.pincode})`, 'info');
+      if (!storefrontsLoaded || serviceInfo.isServiceable) {
+        notify(`Delivery location updated to ${loc.city} (${loc.pincode})`, 'info');
+      } else {
+        notify(
+          `No service available at ${loc.pincode}. We will inform you when we will be available.`,
+          'error'
+        );
+      }
       return true;
     },
-    [notify]
+    [checkPincodeServiceability, storefrontsLoaded, notify]
   );
 
   const addRecentSearch = useCallback((q: string) => {
@@ -686,6 +1140,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           dealsOnly: snap.dealsOnly,
           searchQuery: snap.searchQuery,
           selectedBrands: snap.category !== curr.category ? [] : curr.selectedBrands,
+          selectedShop: snap.category !== curr.category ? '' : curr.selectedShop,
         };
       });
 
@@ -696,15 +1151,58 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     []
   );
 
+  const persistNavStackSession = useCallback((stack: NavSnapshot[], index: number) => {
+    try {
+      sessionStorage.setItem(
+        NAV_STACK_SESSION_KEY,
+        JSON.stringify({ stack: stack.slice(0, 40), index })
+      );
+    } catch {
+      // ignore storage quota errors
+    }
+  }, []);
+
   useEffect(() => {
     const existing = window.history.state as NavSnapshot | null;
+    let restoredFromSession: { stack: NavSnapshot[]; index: number } | null = null;
+    try {
+      const rawSession = sessionStorage.getItem(NAV_STACK_SESSION_KEY);
+      if (rawSession) {
+        const parsedSession = JSON.parse(rawSession) as {
+          stack?: NavSnapshot[];
+          index?: number;
+        };
+        if (
+          Array.isArray(parsedSession.stack) &&
+          parsedSession.stack.length > 0 &&
+          typeof parsedSession.index === 'number'
+        ) {
+          restoredFromSession = {
+            stack: parsedSession.stack,
+            index: parsedSession.index,
+          };
+        }
+      }
+    } catch {
+      // ignore invalid session cache
+    }
+
     if (existing && existing.__nceCart) {
       const normalized: NavSnapshot = {
         ...initialNavSnapshot,
         ...existing,
         __nceCart: true,
       };
-      if (normalized.seq > 0) {
+      if (
+        restoredFromSession &&
+        restoredFromSession.stack[normalized.seq] &&
+        buildHashForSnapshot(restoredFromSession.stack[normalized.seq]) ===
+          buildHashForSnapshot(normalized)
+      ) {
+        navStackRef.current = restoredFromSession.stack;
+        navStackRef.current[normalized.seq] = normalized;
+        navIndexRef.current = normalized.seq;
+      } else if (normalized.seq > 0) {
         const homeRoot: NavSnapshot = {
           ...initialNavSnapshot,
           seq: 0,
@@ -722,14 +1220,37 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         navStackRef.current = [normalized];
         navIndexRef.current = 0;
       }
+      persistNavStackSession(navStackRef.current, navIndexRef.current);
       applySnapshotToReactState(normalized);
     } else {
       navStackRef.current = [initialNavSnapshot];
       navIndexRef.current = 0;
-      window.history.replaceState(initialNavSnapshot, '', buildHashForSnapshot(initialNavSnapshot));
+      persistNavStackSession(navStackRef.current, 0);
+      try {
+        window.history.replaceState(initialNavSnapshot, '', buildHashForSnapshot(initialNavSnapshot));
+      } catch {
+        // ignore
+      }
     }
 
-    const handlePopState = (event: PopStateEvent) => {
+    const syncFromBrowserLocation = (incomingState: NavSnapshot | null) => {
+      const normalizedCurrentHash = normalizeHashString(window.location.hash);
+      const suppress = suppressForwardHashRef.current;
+
+      if (suppress && Date.now() <= suppress.expiresAt) {
+        const activeHash = normalizeHashString(buildHashForSnapshot(snapshotRef.current));
+        if (
+          normalizedCurrentHash === suppress.hash &&
+          activeHash === suppress.hash &&
+          snapshotRef.current.seq === suppress.seq &&
+          (!incomingState || !incomingState.__nceCart || incomingState.seq === suppress.seq)
+        ) {
+          suppressForwardHashRef.current = null;
+          return;
+        }
+      }
+      suppressForwardHashRef.current = null;
+
       const hadPendingBack = Boolean(pendingBackResolveRef.current);
       const pendingFallbackSnap = pendingBackFallbackSnapRef.current;
       const pendingFallbackIdx = pendingBackFallbackIdxRef.current;
@@ -742,40 +1263,53 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         resolve();
       }
 
-      const state = event.state as NavSnapshot | null;
-      if (state && state.__nceCart) {
-        const idx = Math.max(0, state.seq);
-        if (!navStackRef.current[idx]) {
-          navStackRef.current[idx] = state;
-        } else {
-          navStackRef.current[idx] = state;
+      if (incomingState && incomingState.__nceCart) {
+        const idx = Math.max(0, incomingState.seq);
+        if (
+          idx === snapshotRef.current.seq &&
+          normalizeHashString(buildHashForSnapshot(incomingState)) ===
+            normalizeHashString(buildHashForSnapshot(snapshotRef.current))
+        ) {
+          return;
         }
+        navStackRef.current[idx] = incomingState;
         navIndexRef.current = idx;
-        const viewChanged = state.view !== snapshotRef.current.view;
-        applySnapshotToReactState(state, { scrollTop: viewChanged });
+        persistNavStackSession(navStackRef.current, idx);
+        const viewChanged = incomingState.view !== snapshotRef.current.view;
+        applySnapshotToReactState(incomingState, { scrollTop: viewChanged });
         return;
       }
 
-      // Recover gracefully when browser/WebView emits popstate with null state
+      // Recover gracefully when browser/WebView emits popstate/hashchange with null state
       if (hadPendingBack && pendingFallbackSnap) {
         navIndexRef.current = pendingFallbackIdx;
         navStackRef.current[pendingFallbackIdx] = pendingFallbackSnap;
-        window.history.replaceState(
-          pendingFallbackSnap,
-          '',
-          buildHashForSnapshot(pendingFallbackSnap)
-        );
+        persistNavStackSession(navStackRef.current, pendingFallbackIdx);
+        try {
+          window.history.replaceState(
+            pendingFallbackSnap,
+            '',
+            buildHashForSnapshot(pendingFallbackSnap)
+          );
+        } catch {
+          // ignore
+        }
         const viewChanged = pendingFallbackSnap.view !== snapshotRef.current.view;
         applySnapshotToReactState(pendingFallbackSnap, { scrollTop: viewChanged });
         return;
       }
 
-      const currentHash = window.location.hash;
+      // Ignore redundant hashchange if popstate already synchronized React state
+      const currentSnapHash = normalizeHashString(buildHashForSnapshot(snapshotRef.current));
+      if (!incomingState && normalizedCurrentHash === currentSnapHash) {
+        return;
+      }
+
       const stack = navStackRef.current;
       let matchedIdx = -1;
       for (let i = navIndexRef.current - 1; i >= 0; i -= 1) {
         const candidate = stack[i];
-        if (candidate && buildHashForSnapshot(candidate) === currentHash) {
+        if (candidate && normalizeHashString(buildHashForSnapshot(candidate)) === normalizedCurrentHash) {
           matchedIdx = i;
           break;
         }
@@ -783,7 +1317,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       if (matchedIdx === -1) {
         for (let i = stack.length - 1; i >= 0; i -= 1) {
           const candidate = stack[i];
-          if (candidate && buildHashForSnapshot(candidate) === currentHash) {
+          if (candidate && normalizeHashString(buildHashForSnapshot(candidate)) === normalizedCurrentHash) {
             matchedIdx = i;
             break;
           }
@@ -793,13 +1327,18 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       if (matchedIdx >= 0) {
         const matched = stack[matchedIdx];
         navIndexRef.current = matchedIdx;
-        window.history.replaceState(matched, '', buildHashForSnapshot(matched));
+        persistNavStackSession(navStackRef.current, matchedIdx);
+        try {
+          window.history.replaceState(matched, '', buildHashForSnapshot(matched));
+        } catch {
+          // ignore
+        }
         const viewChanged = matched.view !== snapshotRef.current.view;
         applySnapshotToReactState(matched, { scrollTop: viewChanged });
         return;
       }
 
-      const parsed = parseHashToSnapshot(currentHash);
+      const parsed = parseHashToSnapshot(normalizedCurrentHash);
       const nextIdx = Math.max(0, navIndexRef.current - 1);
       const recovered: NavSnapshot = {
         ...initialNavSnapshot,
@@ -809,14 +1348,33 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       };
       navIndexRef.current = recovered.seq;
       navStackRef.current[recovered.seq] = recovered;
-      window.history.replaceState(recovered, '', buildHashForSnapshot(recovered));
+      persistNavStackSession(navStackRef.current, recovered.seq);
+      try {
+        window.history.replaceState(recovered, '', buildHashForSnapshot(recovered));
+      } catch {
+        // ignore
+      }
       const viewChanged = recovered.view !== snapshotRef.current.view;
       applySnapshotToReactState(recovered, { scrollTop: viewChanged });
     };
 
+    const handlePopState = (event: PopStateEvent) => {
+      const state = event.state as NavSnapshot | null;
+      syncFromBrowserLocation(state);
+    };
+
+    const handleHashChange = () => {
+      const histState = window.history.state as NavSnapshot | null;
+      syncFromBrowserLocation(histState && histState.__nceCart ? histState : null);
+    };
+
     window.addEventListener('popstate', handlePopState);
-    return () => window.removeEventListener('popstate', handlePopState);
-  }, [applySnapshotToReactState, initialNavSnapshot]);
+    window.addEventListener('hashchange', handleHashChange);
+    return () => {
+      window.removeEventListener('popstate', handlePopState);
+      window.removeEventListener('hashchange', handleHashChange);
+    };
+  }, [applySnapshotToReactState, initialNavSnapshot, persistNavStackSession]);
 
   const commitSnapshot = useCallback(
     (
@@ -829,7 +1387,12 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           cur = { ...cur, searchQuery: filtersRef.current.searchQuery };
           snapshotRef.current = cur;
           navStackRef.current[navIndexRef.current] = cur;
-          window.history.replaceState(cur, '', buildHashForSnapshot(cur));
+          persistNavStackSession(navStackRef.current, navIndexRef.current);
+          try {
+            window.history.replaceState(cur, '', buildHashForSnapshot(cur));
+          } catch {
+            // ignore
+          }
         }
 
         const draft = buildNext(cur);
@@ -862,15 +1425,44 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           __nceCart: true,
           seq: nextIdx,
         };
+        const nextHash = buildHashForSnapshot(nextSnap);
 
         if (mode === 'replace') {
           navStackRef.current[nextIdx] = nextSnap;
           navIndexRef.current = nextIdx;
-          window.history.replaceState(nextSnap, '', buildHashForSnapshot(nextSnap));
+          persistNavStackSession(navStackRef.current, nextIdx);
+          try {
+            window.history.replaceState(nextSnap, '', nextHash);
+          } catch {
+            // ignore
+          }
         } else {
           navStackRef.current = [...navStackRef.current.slice(0, navIndexRef.current + 1), nextSnap];
           navIndexRef.current = nextIdx;
-          window.history.pushState(nextSnap, '', buildHashForSnapshot(nextSnap));
+          persistNavStackSession(navStackRef.current, nextIdx);
+
+          const currentNormalizedHash = normalizeHashString(window.location.hash);
+          if (currentNormalizedHash !== nextHash) {
+            // Native hash assignment ensures Android WebView, mobile Chrome/Safari,
+            // and iframe history stacks all record a real navigable step for the phone back button.
+            suppressForwardHashRef.current = {
+              hash: nextHash,
+              seq: nextIdx,
+              expiresAt: Date.now() + 400,
+            };
+            window.location.hash = nextHash;
+            try {
+              window.history.replaceState(nextSnap, '', nextHash);
+            } catch {
+              // ignore
+            }
+          } else {
+            try {
+              window.history.pushState(nextSnap, '', nextHash);
+            } catch {
+              // ignore
+            }
+          }
         }
 
         applySnapshotToReactState(nextSnap, { scrollTop: opts?.scrollTop });
@@ -882,7 +1474,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         execute();
       }
     },
-    [applySnapshotToReactState]
+    [applySnapshotToReactState, persistNavStackSession]
   );
 
   const performHistoryBack = useCallback(
@@ -933,19 +1525,24 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           pendingBackPromiseRef.current = null;
           pendingBackFallbackSnapRef.current = null;
 
-          // Deterministic fallback when browser/iframe/WebView doesn't emit popstate
+          // Deterministic fallback when browser/iframe/WebView doesn't emit popstate/hashchange
           navIndexRef.current = fallbackIdx;
           navStackRef.current[fallbackIdx] = fallbackSnap;
-          window.history.replaceState(fallbackSnap, '', buildHashForSnapshot(fallbackSnap));
+          persistNavStackSession(navStackRef.current, fallbackIdx);
+          try {
+            window.history.replaceState(fallbackSnap, '', buildHashForSnapshot(fallbackSnap));
+          } catch {
+            // ignore
+          }
           const viewChanged = fallbackSnap.view !== snapshotRef.current.view;
           applySnapshotToReactState(fallbackSnap, { scrollTop: scrollTop && viewChanged });
           finish();
-        }, 200);
+        }, 450);
       });
 
       window.history.back();
     },
-    [applySnapshotToReactState, commitSnapshot, initialNavSnapshot]
+    [applySnapshotToReactState, commitSnapshot, initialNavSnapshot, persistNavStackSession]
   );
 
   const openOverlay = useCallback(
@@ -960,6 +1557,18 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       );
     },
     [commitSnapshot]
+  );
+
+  const openLegalModal = useCallback(
+    (tab: LegalTab) => {
+      setLegalTab(tab);
+      openOverlay('legal', {
+        replace:
+          snapshotRef.current.overlay === 'mobileMenu' ||
+          snapshotRef.current.overlay === 'about',
+      });
+    },
+    [openOverlay]
   );
 
   const closeOverlay = useCallback(() => {
@@ -1136,14 +1745,22 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const addToCart = useCallback(
     async (
       product: Product,
-      opts?: { variantLabel?: string; price?: number; mrp?: number; quantity?: number }
+      opts?: { variantLabel?: string; price?: number; mrp?: number; quantity?: number; silent?: boolean }
     ) => {
+      if (storefrontsLoaded && !isProductAvailableAtLocation(product)) {
+        notify(
+          'No service available here. We will inform you when we will be available.',
+          'error'
+        );
+        return;
+      }
+
       const variantSuffix = opts?.variantLabel ? `_${sanitizeId(opts.variantLabel)}` : '';
       const itemId = sanitizeId(`${product.id}${variantSuffix}`);
       const existing = cart.find((c) => c.id === itemId && !c.savedForLater);
-      const qtyToAdd = opts?.quantity || 1;
+      const qtyToAdd = Math.max(1, Math.floor(opts?.quantity || 1));
       const nextQty = Math.min(10, (existing?.quantity || 0) + qtyToAdd);
-      const itemPrice = opts?.price ?? product.price;
+      const itemPrice = Math.max(1, opts?.price ?? product.price);
       const itemMrp = Math.max(itemPrice, opts?.mrp ?? product.mrp);
 
       const nextItem: CartItem = {
@@ -1166,9 +1783,79 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         const filtered = cart.filter((c) => c.id !== itemId);
         persistGuestCart([...filtered, nextItem]);
       }
-      notify(`Added "${product.title}" to your cart`);
+      if (!opts?.silent) {
+        notify(`Added "${product.title}" to your cart`);
+      }
     },
-    [cart, user, notify]
+    [cart, user, notify, storefrontsLoaded, isProductAvailableAtLocation]
+  );
+
+  const addManyToCart = useCallback(
+    async (
+      entries: Array<{
+        product: Product;
+        variantLabel?: string;
+        price?: number;
+        mrp?: number;
+        quantity?: number;
+      }>
+    ): Promise<number> => {
+      if (entries.length === 0) return 0;
+
+      const availableEntries = storefrontsLoaded
+        ? entries.filter((e) => isProductAvailableAtLocation(e.product))
+        : entries;
+      if (availableEntries.length === 0) {
+        notify(
+          'No service available here. We will inform you when we will be available.',
+          'error'
+        );
+        return 0;
+      }
+
+      const cartMap = new Map<string, CartItem>(cart.map((c) => [c.id, c]));
+      const touchedIds = new Set<string>();
+
+      for (const entry of availableEntries) {
+        const variantLabel = entry.variantLabel || entry.product.variants?.[0]?.optionLabel;
+        const variantSuffix = variantLabel ? `_${sanitizeId(variantLabel)}` : '';
+        const itemId = sanitizeId(`${entry.product.id}${variantSuffix}`);
+        const existing = cartMap.get(itemId);
+        const existingActiveQty = existing && !existing.savedForLater ? existing.quantity : 0;
+        const qtyToAdd = Math.max(1, Math.floor(entry.quantity || 1));
+        const nextQty = Math.min(10, Math.max(1, existingActiveQty + qtyToAdd));
+        const itemPrice = Math.max(1, entry.price ?? entry.product.price);
+        const itemMrp = Math.max(itemPrice, entry.mrp ?? entry.product.mrp);
+
+        const nextItem: CartItem = {
+          id: itemId,
+          userId: user?.uid || 'guest',
+          productId: entry.product.id,
+          title: entry.product.title,
+          brand: entry.product.brand,
+          image: entry.product.images[0] || '/src/assets/images/prod_fresh_produce_1795458065108.jpg',
+          variantLabel,
+          price: itemPrice,
+          mrp: itemMrp,
+          quantity: nextQty,
+          savedForLater: false,
+        };
+
+        cartMap.set(itemId, nextItem);
+        touchedIds.add(itemId);
+      }
+
+      if (user) {
+        await Promise.all(
+          Array.from(touchedIds).map((id) => upsertCartItem(user.uid, cartMap.get(id)!))
+        );
+      } else {
+        persistGuestCart(Array.from(cartMap.values()));
+      }
+
+      return touchedIds.size;
+    },
+    [cart, user, storefrontsLoaded, isProductAvailableAtLocation, notify]
   );
 
   const updateCartQty = useCallback(
@@ -1184,6 +1871,72 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       }
     },
     [cart, user]
+  );
+
+  const updateCartItemVariant = useCallback(
+    async (itemId: string, product: Product, variant: ProductVariant) => {
+      const current = cart.find((c) => c.id === itemId);
+      if (!current) return;
+
+      const newVariantLabel = [variant.colorName, variant.optionLabel].filter(Boolean).join(' · ');
+      const newPrice = Math.max(1, product.price + (variant.priceDelta || 0));
+      const newMrp = Math.max(newPrice, product.mrp + (variant.priceDelta || 0));
+      const newItemId = sanitizeId(
+        `${product.id}${newVariantLabel ? `_${sanitizeId(newVariantLabel)}` : ''}`
+      );
+
+      if (newItemId === itemId) {
+        if (
+          current.price !== newPrice ||
+          current.mrp !== newMrp ||
+          current.variantLabel !== newVariantLabel
+        ) {
+          const updated: CartItem = {
+            ...current,
+            variantLabel: newVariantLabel,
+            price: newPrice,
+            mrp: newMrp,
+          };
+          if (user) {
+            await upsertCartItem(user.uid, updated);
+          } else {
+            persistGuestCart(cart.map((c) => (c.id === itemId ? updated : c)));
+          }
+        }
+        return;
+      }
+
+      const existingTarget = cart.find(
+        (c) => c.id === newItemId && c.savedForLater === current.savedForLater
+      );
+      const nextQty = existingTarget
+        ? Math.min(10, existingTarget.quantity + current.quantity)
+        : current.quantity;
+
+      const nextItem: CartItem = {
+        id: newItemId,
+        userId: user?.uid || 'guest',
+        productId: product.id,
+        title: product.title,
+        brand: product.brand,
+        image: product.images[0] || current.image,
+        variantLabel: newVariantLabel,
+        price: newPrice,
+        mrp: newMrp,
+        quantity: nextQty,
+        savedForLater: current.savedForLater,
+      };
+
+      if (user) {
+        await upsertCartItem(user.uid, nextItem);
+        await removeCartItem(user.uid, itemId);
+      } else {
+        const filtered = cart.filter((c) => c.id !== itemId && c.id !== newItemId);
+        persistGuestCart([...filtered, nextItem]);
+      }
+      notify(`Updated "${product.title}" to ${newVariantLabel} (${formatINR(newPrice)})`, 'info');
+    },
+    [cart, user, notify]
   );
 
   const moveCartSavedStatus = useCallback(
@@ -1260,15 +2013,22 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     [isInWishlist, user, wishlist, notify]
   );
 
+  const dismissLoginWelcome = useCallback(() => {
+    setShowLoginWelcome(false);
+  }, []);
+
   const signInWithGoogle = useCallback(async () => {
+    pendingWelcomeForSignInRef.current = true;
     try {
       autoPromptedProfileForUidRef.current = null;
       await signInWithPopup(auth, googleProvider);
       if (snapshotRef.current.overlay === 'auth') {
         closeOverlay();
       }
-      notify('Signed in with Google');
+      pendingWelcomeForSignInRef.current = false;
+      setShowLoginWelcome(true);
     } catch (err) {
+      pendingWelcomeForSignInRef.current = false;
       const msg = err instanceof Error ? err.message : 'Sign-in cancelled';
       if (!msg.includes('popup-closed-by-user')) {
         notify(`Sign-in error: ${msg}`, 'error');
@@ -1277,9 +2037,16 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   }, [closeOverlay, notify]);
 
   const logout = useCallback(async () => {
+    setShowLoginWelcome(false);
     await signOut(auth);
     notify('Signed out successfully', 'info');
-    if (activeView === 'admin' || activeView === 'orders' || activeView === 'account') {
+    if (
+      activeView === 'admin' ||
+      activeView === 'orders' ||
+      activeView === 'account' ||
+      activeView === 'shop' ||
+      activeView === 'rider'
+    ) {
       navigateTo('home', { replace: true });
     }
   }, [activeView, navigateTo, notify]);
@@ -1289,19 +2056,666 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     notify(`Seeded ${count} products into Firestore`);
   }, [notify]);
 
+  const activeDealNotifications = useMemo(
+    () => dealNotifications.filter((n) => n.isActive),
+    [dealNotifications]
+  );
+
+  const deliveryNotifications = useMemo<DeliveryPinNotification[]>(() => {
+    return orders
+      .filter(
+        (o) =>
+          o.status === 'Out for Delivery' &&
+          typeof o.deliveryCode === 'string' &&
+          /^\d{4}$/.test(o.deliveryCode) &&
+          !o.deliveryCodeVerified
+      )
+      .map((o) => ({
+        id: `${o.id}_${o.deliveryCode}`,
+        orderId: o.id,
+        deliveryCode: o.deliveryCode!,
+        generatedAt: o.deliveryCodeGeneratedAt || new Date().toISOString(),
+        itemCount: o.items.reduce((sum, item) => sum + item.quantity, 0),
+        finalAmount: o.finalAmount,
+        estimatedDelivery: o.estimatedDelivery,
+        city: o.shippingAddress.city,
+      }));
+  }, [orders]);
+
+  useEffect(() => {
+    if (!user) {
+      ordersSnapshotInitializedRef.current = false;
+      seenDeliveryAlertsRef.current.clear();
+      return;
+    }
+    if (!ordersSnapshotInitializedRef.current) {
+      ordersSnapshotInitializedRef.current = true;
+      for (const d of deliveryNotifications) {
+        seenDeliveryAlertsRef.current.add(d.id);
+      }
+      return;
+    }
+    for (const d of deliveryNotifications) {
+      if (!seenDeliveryAlertsRef.current.has(d.id)) {
+        seenDeliveryAlertsRef.current.add(d.id);
+        notify(
+          `Rider on the way! Delivery PIN for #${d.orderId.slice(-8)}: ${d.deliveryCode}`,
+          'info'
+        );
+      }
+    }
+  }, [user, deliveryNotifications, notify]);
+
+  // Active incomplete orders for Admin Notification Bar (auto-clears on Delivered or Cancelled)
+  const adminOrderNotifications = useMemo<Order[]>(() => {
+    if (!isAdmin) return [];
+    return adminOrders.filter((o) => o.status !== 'Delivered' && o.status !== 'Cancelled');
+  }, [isAdmin, adminOrders]);
+
+  // Active broadcast + self-controlled orders for Registered Shop / Restaurant Partner
+  const shopOrderNotifications = useMemo<Order[]>(() => {
+    if (!isActiveShopPartner || !myShop) return [];
+    const activeOpen = myShop.isOpen ? shopOpenOrders : [];
+    const activeControlled = shopAcceptedOrders.filter(
+      (o) => o.status !== 'Delivered' && o.status !== 'Cancelled'
+    );
+    const seenIds = new Set<string>();
+    const combined: Order[] = [];
+    for (const o of [...activeOpen, ...activeControlled]) {
+      if (!seenIds.has(o.id)) {
+        seenIds.add(o.id);
+        combined.push(o);
+      }
+    }
+    return combined;
+  }, [isActiveShopPartner, myShop, shopOpenOrders, shopAcceptedOrders]);
+
+  // Unseen newly placed orders that keep repeating voice alert until Seen or Accepted by any Shop/Admin
+  const unseenPendingNewOrders = useMemo<Order[]>(() => {
+    const byId = new Map<string, Order>();
+    if (isAdmin) {
+      for (const o of adminOrders) {
+        if (o.status === 'Ordered' && !o.acceptedByShopId && !readAdminOrderNotifIds.includes(o.id)) {
+          byId.set(o.id, o);
+        }
+      }
+    }
+    if (isActiveShopPartner && myShop?.isOpen) {
+      for (const o of shopOpenOrders) {
+        if (o.status === 'Ordered' && !o.acceptedByShopId && !readAdminOrderNotifIds.includes(o.id)) {
+          byId.set(o.id, o);
+        }
+      }
+    }
+    return Array.from(byId.values());
+  }, [isAdmin, adminOrders, isActiveShopPartner, myShop?.isOpen, shopOpenOrders, readAdminOrderNotifIds]);
+
+  // Real-time toast trigger when a new customer order arrives for Admin
+  useEffect(() => {
+    if (!user || !isAdmin || !adminOrdersLoaded) {
+      return;
+    }
+
+    if (!adminOrdersInitializedRef.current) {
+      adminOrdersInitializedRef.current = true;
+      for (const o of adminOrders) {
+        seenAdminOrderIdsRef.current.add(o.id);
+      }
+      return;
+    }
+
+    for (const o of adminOrders) {
+      if (!seenAdminOrderIdsRef.current.has(o.id)) {
+        seenAdminOrderIdsRef.current.add(o.id);
+        if (o.status !== 'Delivered' && o.status !== 'Cancelled') {
+          notify(
+            `New Order #${o.id.slice(-8)} · ${formatINR(o.finalAmount)} from ${o.shippingAddress.fullName}`,
+            'info'
+          );
+          if (typeof Notification !== 'undefined' && Notification.permission === 'granted' && document.hidden) {
+            try {
+              new Notification('NCE CART Admin · New Order', {
+                body: `Order #${o.id.slice(-8)} (${formatINR(o.finalAmount)}) from ${o.shippingAddress.fullName}`,
+              });
+            } catch {
+              // ignore background notification error
+            }
+          }
+        }
+      }
+    }
+  }, [user, isAdmin, adminOrders, adminOrdersLoaded, notify]);
+
+  // Real-time toast broadcast when a new customer order arrives for All Active Open Shops
+  useEffect(() => {
+    if (!user || !isActiveShopPartner || !myShop || !shopOpenOrdersLoaded) {
+      return;
+    }
+
+    if (!shopOpenOrdersInitializedRef.current) {
+      shopOpenOrdersInitializedRef.current = true;
+      for (const o of shopOpenOrders) {
+        seenShopOpenOrderIdsRef.current.add(o.id);
+      }
+      return;
+    }
+
+    for (const o of shopOpenOrders) {
+      if (!seenShopOpenOrderIdsRef.current.has(o.id)) {
+        seenShopOpenOrderIdsRef.current.add(o.id);
+        if (myShop.isOpen) {
+          notify(
+            `New Broadcast Order #${o.id.slice(-8)} · ${formatINR(o.finalAmount)} (${o.shippingAddress.city}) — Accept fast!`,
+            'info'
+          );
+          if (typeof Notification !== 'undefined' && Notification.permission === 'granted' && document.hidden) {
+            try {
+              new Notification(`${myShop.shopName} · New Order Alert`, {
+                body: `Order #${o.id.slice(-8)} · ${formatINR(o.finalAmount)} (${o.shippingAddress.city})`,
+              });
+            } catch {
+              // ignore background notification error
+            }
+          }
+        }
+      }
+    }
+  }, [user, isActiveShopPartner, myShop, shopOpenOrders, shopOpenOrdersLoaded, notify]);
+
+  const voiceFeedReady =
+    (isAdmin && adminOrdersLoaded) ||
+    (isActiveShopPartner && Boolean(myShop?.isOpen) && shopOpenOrdersLoaded);
+
+  // Repeating "New order, please accept." voice loop until Seen/Accepted by this user OR claimed by any shop
+  useEffect(() => {
+    const active =
+      Boolean(user) &&
+      voiceFeedReady &&
+      adminSoundEnabled &&
+      unseenPendingNewOrders.length > 0;
+
+    shouldPlayOrderVoiceRef.current = active;
+
+    if (!active) {
+      const shouldThank =
+        wasVoiceLoopActiveRef.current &&
+        acknowledgedByUserRef.current &&
+        Boolean(user) &&
+        voiceFeedReady &&
+        adminSoundEnabled &&
+        unseenPendingNewOrders.length === 0;
+
+      wasVoiceLoopActiveRef.current = false;
+      acknowledgedByUserRef.current = false;
+      stopNewOrderVoiceAlert();
+      if (shouldThank) {
+        speakThankYouResponse();
+      }
+      return;
+    }
+
+    acknowledgedByUserRef.current = false;
+    wasVoiceLoopActiveRef.current = true;
+    void playNewOrderVoiceAlert();
+    const intervalId = window.setInterval(() => {
+      if (shouldPlayOrderVoiceRef.current) {
+        void playNewOrderVoiceAlert();
+      }
+    }, 4500);
+
+    return () => {
+      window.clearInterval(intervalId);
+      stopNewOrderVoiceAlert();
+    };
+  }, [user, voiceFeedReady, adminSoundEnabled, unseenPendingNewOrders.length]);
+
+  const unreadNotificationCount = useMemo(() => {
+    const unreadDeals = activeDealNotifications.filter(
+      (n) => !readNotificationIds.includes(n.id)
+    ).length;
+    const unreadDelivery = deliveryNotifications.filter(
+      (n) => !readDeliveryNotifIds.includes(n.id)
+    ).length;
+    const partnerList = isAdmin
+      ? adminOrderNotifications
+      : isActiveShopPartner
+        ? shopOrderNotifications
+        : [];
+    const unreadPartnerOrders = partnerList.filter(
+      (o) => !readAdminOrderNotifIds.includes(o.id)
+    ).length;
+    return unreadDeals + unreadDelivery + unreadPartnerOrders;
+  }, [
+    activeDealNotifications,
+    readNotificationIds,
+    deliveryNotifications,
+    readDeliveryNotifIds,
+    isAdmin,
+    adminOrderNotifications,
+    isActiveShopPartner,
+    shopOrderNotifications,
+    readAdminOrderNotifIds,
+  ]);
+
+  const liveAdminOrderAlert = useMemo(() => {
+    if (!isAdmin) return null;
+    return (
+      adminOrderNotifications.find(
+        (o) =>
+          (o.status === 'Ordered' || o.status === 'Return Requested') &&
+          !readAdminOrderNotifIds.includes(o.id) &&
+          !dismissedAdminOrderPopupIds.includes(o.id)
+      ) ?? null
+    );
+  }, [isAdmin, adminOrderNotifications, readAdminOrderNotifIds, dismissedAdminOrderPopupIds]);
+
+  const liveShopOrderAlert = useMemo(() => {
+    if (!isActiveShopPartner || !myShop?.isOpen) return null;
+    return (
+      shopOpenOrders.find(
+        (o) =>
+          o.status === 'Ordered' &&
+          !o.acceptedByShopId &&
+          !readAdminOrderNotifIds.includes(o.id) &&
+          !dismissedAdminOrderPopupIds.includes(o.id)
+      ) ?? null
+    );
+  }, [
+    isActiveShopPartner,
+    myShop?.isOpen,
+    shopOpenOrders,
+    readAdminOrderNotifIds,
+    dismissedAdminOrderPopupIds,
+  ]);
+
+  const liveDeliveryAlert = useMemo(() => {
+    return (
+      deliveryNotifications.find(
+        (n) => !readDeliveryNotifIds.includes(n.id) && !dismissedDeliveryPopupIds.includes(n.id)
+      ) ?? null
+    );
+  }, [deliveryNotifications, readDeliveryNotifIds, dismissedDeliveryPopupIds]);
+
+  const liveDealAlert = useMemo(() => {
+    return (
+      activeDealNotifications.find(
+        (n) => !readNotificationIds.includes(n.id) && !dismissedPopupIds.includes(n.id)
+      ) ?? null
+    );
+  }, [activeDealNotifications, readNotificationIds, dismissedPopupIds]);
+
+  const markNotificationRead = useCallback((id: string) => {
+    setReadNotificationIds((prev) => {
+      if (prev.includes(id)) return prev;
+      const next = [id, ...prev].slice(0, 100);
+      try {
+        localStorage.setItem(READ_DEAL_NOTIFS_KEY, JSON.stringify(next));
+      } catch {
+        // ignore quota errors
+      }
+      return next;
+    });
+  }, []);
+
+  const markDeliveryNotificationRead = useCallback((id: string) => {
+    setReadDeliveryNotifIds((prev) => {
+      if (prev.includes(id)) return prev;
+      const next = [id, ...prev].slice(0, 100);
+      try {
+        localStorage.setItem(READ_DELIVERY_NOTIFS_KEY, JSON.stringify(next));
+      } catch {
+        // ignore quota errors
+      }
+      return next;
+    });
+  }, []);
+
+  const markAdminOrderNotifRead = useCallback((orderId: string) => {
+    acknowledgedByUserRef.current = true;
+    setReadAdminOrderNotifIds((prev) => {
+      if (prev.includes(orderId)) return prev;
+      const next = [orderId, ...prev].slice(0, 150);
+      try {
+        localStorage.setItem(READ_ADMIN_ORDER_NOTIFS_KEY, JSON.stringify(next));
+      } catch {
+        // ignore quota errors
+      }
+      return next;
+    });
+  }, []);
+
+  const dismissLiveDeliveryAlert = useCallback((id: string) => {
+    setDismissedDeliveryPopupIds((prev) => {
+      if (prev.includes(id)) return prev;
+      const next = [id, ...prev].slice(0, 100);
+      try {
+        localStorage.setItem(DISMISSED_DELIVERY_POPUPS_KEY, JSON.stringify(next));
+      } catch {
+        // ignore quota errors
+      }
+      return next;
+    });
+  }, []);
+
+  const dismissLiveAdminOrderAlert = useCallback((orderId: string) => {
+    setDismissedAdminOrderPopupIds((prev) => {
+      if (prev.includes(orderId)) return prev;
+      const next = [orderId, ...prev].slice(0, 150);
+      try {
+        localStorage.setItem(DISMISSED_ADMIN_ORDER_POPUPS_KEY, JSON.stringify(next));
+      } catch {
+        // ignore quota errors
+      }
+      return next;
+    });
+  }, []);
+
+  const toggleAdminSound = useCallback(() => {
+    setAdminSoundEnabled((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(ADMIN_SOUND_ENABLED_KEY, String(next));
+      } catch {
+        // ignore
+      }
+      if (!next) {
+        wasVoiceLoopActiveRef.current = false;
+        stopNewOrderVoiceAlert();
+      } else {
+        void playNewOrderVoiceAlert();
+      }
+      return next;
+    });
+  }, []);
+
+  const testAdminOrderSound = useCallback(() => {
+    void playNewOrderVoiceAlert().then((played) => {
+      if (!played) {
+        notify('Click anywhere on the page to enable browser sound alerts', 'info');
+      }
+    });
+  }, [notify]);
+
+  const markAllNotificationsRead = useCallback(() => {
+    acknowledgedByUserRef.current = true;
+    setReadNotificationIds((prev) => {
+      const merged = Array.from(
+        new Set([...activeDealNotifications.map((n) => n.id), ...prev])
+      ).slice(0, 100);
+      try {
+        localStorage.setItem(READ_DEAL_NOTIFS_KEY, JSON.stringify(merged));
+      } catch {
+        // ignore quota errors
+      }
+      return merged;
+    });
+    setDismissedPopupIds((prev) => {
+      const merged = Array.from(
+        new Set([...activeDealNotifications.map((n) => n.id), ...prev])
+      ).slice(0, 100);
+      try {
+        localStorage.setItem(DISMISSED_DEAL_POPUPS_KEY, JSON.stringify(merged));
+      } catch {
+        // ignore quota errors
+      }
+      return merged;
+    });
+    setReadDeliveryNotifIds((prev) => {
+      const merged = Array.from(
+        new Set([...deliveryNotifications.map((n) => n.id), ...prev])
+      ).slice(0, 100);
+      try {
+        localStorage.setItem(READ_DELIVERY_NOTIFS_KEY, JSON.stringify(merged));
+      } catch {
+        // ignore quota errors
+      }
+      return merged;
+    });
+    setDismissedDeliveryPopupIds((prev) => {
+      const merged = Array.from(
+        new Set([...deliveryNotifications.map((n) => n.id), ...prev])
+      ).slice(0, 100);
+      try {
+        localStorage.setItem(DISMISSED_DELIVERY_POPUPS_KEY, JSON.stringify(merged));
+      } catch {
+        // ignore quota errors
+      }
+      return merged;
+    });
+    if (isAdmin || isActiveShopPartner) {
+      const idsToMark = [
+        ...adminOrderNotifications.map((o) => o.id),
+        ...shopOrderNotifications.map((o) => o.id),
+      ];
+      setReadAdminOrderNotifIds((prev) => {
+        const merged = Array.from(new Set([...idsToMark, ...prev])).slice(0, 150);
+        try {
+          localStorage.setItem(READ_ADMIN_ORDER_NOTIFS_KEY, JSON.stringify(merged));
+        } catch {
+          // ignore quota errors
+        }
+        return merged;
+      });
+      setDismissedAdminOrderPopupIds((prev) => {
+        const merged = Array.from(new Set([...idsToMark, ...prev])).slice(0, 150);
+        try {
+          localStorage.setItem(DISMISSED_ADMIN_ORDER_POPUPS_KEY, JSON.stringify(merged));
+        } catch {
+          // ignore quota errors
+        }
+        return merged;
+      });
+    }
+  }, [
+    activeDealNotifications,
+    deliveryNotifications,
+    isAdmin,
+    adminOrderNotifications,
+    isActiveShopPartner,
+    shopOrderNotifications,
+  ]);
+
+  const dismissLiveDealAlert = useCallback((id: string) => {
+    setDismissedPopupIds((prev) => {
+      if (prev.includes(id)) return prev;
+      const next = [id, ...prev].slice(0, 100);
+      try {
+        localStorage.setItem(DISMISSED_DEAL_POPUPS_KEY, JSON.stringify(next));
+      } catch {
+        // ignore quota errors
+      }
+      return next;
+    });
+  }, []);
+
+  const openDealNotification = useCallback(
+    (notification: DealNotification) => {
+      markNotificationRead(notification.id);
+      dismissLiveDealAlert(notification.id);
+      const code = notification.promoCode?.trim().toUpperCase();
+      if (code) {
+        setAppliedCoupon(code);
+        notify(`Promo code ${code} ready! Applied to your cart.`);
+      }
+      navigateTo('catalog', {
+        category: notification.targetCategory,
+        dealsOnly: notification.dealsOnly,
+        query: '',
+      });
+    },
+    [markNotificationRead, dismissLiveDealAlert, navigateTo, notify]
+  );
+
+  const openAdminOrderNotification = useCallback(
+    (orderId: string) => {
+      markAdminOrderNotifRead(orderId);
+      dismissLiveAdminOrderAlert(orderId);
+      setAdminFocusOrderRequest({ orderId, seq: Date.now() });
+      navigateTo('admin');
+    },
+    [markAdminOrderNotifRead, dismissLiveAdminOrderAlert, navigateTo]
+  );
+
+  const openShopOrderNotification = useCallback(
+    (orderId: string) => {
+      markAdminOrderNotifRead(orderId);
+      dismissLiveAdminOrderAlert(orderId);
+      setShopFocusOrderRequest({ orderId, seq: Date.now() });
+      navigateTo('shop');
+    },
+    [markAdminOrderNotifRead, dismissLiveAdminOrderAlert, navigateTo]
+  );
+
+  const clearAdminFocusOrderRequest = useCallback(() => {
+    setAdminFocusOrderRequest(null);
+  }, []);
+
+  const clearShopFocusOrderRequest = useCallback(() => {
+    setShopFocusOrderRequest(null);
+  }, []);
+
+  const acceptOrderAsShop = useCallback(
+    async (orderId: string): Promise<boolean> => {
+      if (!myShop || myShop.status !== 'Active') {
+        notify('Register an active shop account first to accept orders', 'error');
+        return false;
+      }
+      setClaimingOrderId(orderId);
+      acknowledgedByUserRef.current = true;
+      try {
+        await acceptOrderByShop(orderId, myShop);
+        markAdminOrderNotifRead(orderId);
+        dismissLiveAdminOrderAlert(orderId);
+        setShopFocusOrderRequest({ orderId, seq: Date.now() });
+        notify(`Order #${orderId.slice(-8)} accepted! You now control its fulfillment.`);
+        return true;
+      } catch (err) {
+        markAdminOrderNotifRead(orderId);
+        dismissLiveAdminOrderAlert(orderId);
+        const msg = err instanceof Error ? err.message : 'Could not accept this order';
+        notify(msg, 'error');
+        return false;
+      } finally {
+        setClaimingOrderId(null);
+      }
+    },
+    [myShop, markAdminOrderNotifRead, dismissLiveAdminOrderAlert, notify]
+  );
+
+  const acceptOrderAsRider = useCallback(
+    async (orderId: string): Promise<boolean> => {
+      if (!myRider || myRider.status !== 'Active') {
+        notify('Register an active delivery rider profile first to claim pickups', 'error');
+        return false;
+      }
+      setClaimingRiderOrderId(orderId);
+      try {
+        await claimOrderForDelivery(orderId, myRider);
+        notify(`Pickup #${orderId.slice(-8)} assigned to you!`);
+        return true;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Could not claim this pickup';
+        notify(msg, 'error');
+        return false;
+      } finally {
+        setClaimingRiderOrderId(null);
+      }
+    },
+    [myRider, notify]
+  );
+
+  const requestBrowserNotificationPermission = useCallback(async (): Promise<
+    NotificationPermission | 'unsupported'
+  > => {
+    if (typeof Notification === 'undefined') {
+      notify('Browser desktop notifications are not supported in this browser.', 'info');
+      return 'unsupported';
+    }
+    try {
+      const perm = await Notification.requestPermission();
+      if (perm === 'granted') {
+        notify('Live browser alerts enabled for new orders & delivery PINs!');
+      } else if (perm === 'denied') {
+        notify('Browser alerts blocked — enable them in site settings anytime.', 'info');
+      }
+      return perm;
+    } catch {
+      return 'default';
+    }
+  }, [notify]);
+
   const value: StoreContextValue = {
     user,
     authReady,
     userProfile,
     isAdmin,
+    myShop,
+    myShopLoaded,
+    isActiveShopPartner,
+    shopOpenOrders,
+    shopAcceptedOrders,
+    shopOrderNotifications,
+    claimingOrderId,
+    acceptOrderAsShop,
+    myRider,
+    myRiderLoaded,
+    isActiveRider,
+    riderAvailableOrders,
+    riderMyOrders,
+    claimingRiderOrderId,
+    acceptOrderAsRider,
+    requestBrowserNotificationPermission,
     products,
     productsLoading,
+    banners,
+    bannersLoading,
+    dealNotifications,
+    activeDealNotifications,
+    dealNotificationsLoading,
+    readNotificationIds,
+    deliveryNotifications,
+    readDeliveryNotifIds,
+    adminOrders,
+    adminOrderNotifications,
+    readAdminOrderNotifIds,
+    adminSoundEnabled,
+    toggleAdminSound,
+    testAdminOrderSound,
+    unreadNotificationCount,
+    liveDealAlert,
+    liveDeliveryAlert,
+    liveAdminOrderAlert,
+    liveShopOrderAlert,
+    markNotificationRead,
+    markDeliveryNotificationRead,
+    markAdminOrderNotifRead,
+    markAllNotificationsRead,
+    dismissLiveDealAlert,
+    dismissLiveDeliveryAlert,
+    dismissLiveAdminOrderAlert,
+    openDealNotification,
+    openAdminOrderNotification,
+    openShopOrderNotification,
+    adminFocusOrderRequest,
+    clearAdminFocusOrderRequest,
+    shopFocusOrderRequest,
+    clearShopFocusOrderRequest,
+    appliedCoupon,
+    setAppliedCoupon,
     catalogSeededInDb,
     cartItems,
     savedForLaterItems,
     wishlistItems: wishlist,
     addresses,
     orders,
+    storefronts,
+    storefrontsLoaded,
+    availableStorefrontsAtLocation: currentLocationService.availableStorefronts,
+    closedStorefrontsAtLocation: currentLocationService.closedStorefronts,
+    isCurrentLocationServiceable: !storefrontsLoaded ? true : currentLocationService.isServiceable,
+    serviceableZones,
+    checkPincodeServiceability,
+    isProductAvailableAtLocation,
     deliveryLocation,
     setDeliveryPincode,
     activeView,
@@ -1319,6 +2733,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     activeOverlay,
     openOverlay,
     closeOverlay,
+    legalTab,
+    openLegalModal,
     filters,
     setFilters,
     resetFilters,
@@ -1326,7 +2742,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     addRecentSearch,
     clearRecentSearches,
     addToCart,
+    addManyToCart,
     updateCartQty,
+    updateCartItemVariant,
     moveCartSavedStatus,
     deleteFromCart,
     emptyActiveCart,
@@ -1338,6 +2756,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setShowAuthModal,
     showCompleteProfileModal,
     setShowCompleteProfileModal,
+    showLoginWelcome,
+    dismissLoginWelcome,
     needsProfileCompletion,
     toasts,
     notify,

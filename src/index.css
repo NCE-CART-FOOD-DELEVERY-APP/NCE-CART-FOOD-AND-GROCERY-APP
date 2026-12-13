@@ -7,9 +7,20 @@
 }
 
 @layer base {
+  html,
+  body {
+    overflow-x: clip;
+  }
+
   html {
     font-family: var(--font-sans);
     scroll-behavior: smooth;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  button,
+  a {
+    touch-action: manipulation;
   }
 
   h1, h2, h3, .font-display {
@@ -28,6 +39,356 @@
 .no-scrollbar {
   -ms-overflow-style: none;
   scrollbar-width: none;
+}
+
+@keyframes nceFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes nceWelcomePop {
+  from {
+    opacity: 0;
+    transform: translateY(20px) scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes nceAvatarBounce {
+  0% {
+    opacity: 0;
+    transform: scale(0.65);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(1.06);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes nceRingDraw {
+  from {
+    stroke-dashoffset: 276;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes nceCheckPop {
+  0% {
+    opacity: 0;
+    transform: scale(0.35) rotate(-16deg);
+  }
+  70% {
+    opacity: 1;
+    transform: scale(1.12) rotate(4deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+@keyframes nceRiseStagger {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes nceBurstOut {
+  0% {
+    opacity: 0;
+    transform: translate(0, 0) scale(0.4) rotate(0deg);
+  }
+  25% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--tx, 0px), var(--ty, -40px)) scale(1) rotate(var(--rot, 24deg));
+  }
+}
+
+@keyframes nceCountdownBar {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
+.animate-nce-fade {
+  animation: nceFadeIn 220ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-nce-welcome-card {
+  animation: nceWelcomePop 420ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-nce-avatar {
+  animation: nceAvatarBounce 520ms cubic-bezier(0.16, 1, 0.3, 1) 80ms both;
+}
+
+.animate-nce-ring {
+  stroke-dasharray: 276;
+  stroke-dashoffset: 276;
+  animation: nceRingDraw 720ms cubic-bezier(0.16, 1, 0.3, 1) 140ms forwards;
+}
+
+.animate-nce-check {
+  animation: nceCheckPop 440ms cubic-bezier(0.16, 1, 0.3, 1) 360ms both;
+}
+
+.animate-nce-rise-1 {
+  animation: nceRiseStagger 380ms cubic-bezier(0.16, 1, 0.3, 1) 180ms both;
+}
+
+.animate-nce-rise-2 {
+  animation: nceRiseStagger 380ms cubic-bezier(0.16, 1, 0.3, 1) 260ms both;
+}
+
+.animate-nce-rise-3 {
+  animation: nceRiseStagger 380ms cubic-bezier(0.16, 1, 0.3, 1) 340ms both;
+}
+
+.animate-nce-burst {
+  animation: nceBurstOut 1100ms cubic-bezier(0.16, 1, 0.3, 1) 180ms both;
+}
+
+.animate-nce-countdown {
+  transform-origin: left center;
+  animation: nceCountdownBar 3600ms linear forwards;
+}
+
+@keyframes nceRiderArrive {
+  0% {
+    opacity: 0;
+    transform: translateX(-230px) translateY(0px) rotate(0deg);
+  }
+  12% {
+    opacity: 1;
+    transform: translateX(-185px) translateY(-2px) rotate(-1.5deg);
+  }
+  45% {
+    transform: translateX(-85px) translateY(0px) rotate(-1deg);
+  }
+  78% {
+    transform: translateX(-12px) translateY(-1px) rotate(2deg);
+  }
+  90% {
+    transform: translateX(3px) translateY(0px) rotate(-1.2deg);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(0px) translateY(0px) rotate(0deg);
+  }
+}
+
+@keyframes nceWheelSpin {
+  0% {
+    transform: rotate(0deg);
+  }
+  85% {
+    transform: rotate(680deg);
+  }
+  100% {
+    transform: rotate(720deg);
+  }
+}
+
+@keyframes nceBagDrop {
+  0% {
+    opacity: 0;
+    transform: translate(-18px, -16px) scale(0.82);
+  }
+  65% {
+    opacity: 1;
+    transform: translate(0px, 2px) scale(1.04);
+  }
+  100% {
+    opacity: 1;
+    transform: translate(0px, 0px) scale(1);
+  }
+}
+
+@keyframes nceDoorGlow {
+  0% {
+    opacity: 0;
+    transform: scaleX(0.15);
+  }
+  100% {
+    opacity: 1;
+    transform: scaleX(1);
+  }
+}
+
+@keyframes nceBellRipple {
+  0% {
+    opacity: 0;
+    transform: scale(0.5);
+  }
+  30% {
+    opacity: 0.9;
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.75);
+  }
+}
+
+@keyframes nceSteamRise {
+  0% {
+    opacity: 0;
+    transform: translateY(4px) scaleY(0.7);
+  }
+  45% {
+    opacity: 0.85;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-10px) scaleY(1.1);
+  }
+}
+
+.animate-nce-rider-arrive {
+  animation: nceRiderArrive 1400ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-nce-wheel {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: nceWheelSpin 1320ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-nce-bag-drop {
+  animation: nceBagDrop 520ms cubic-bezier(0.16, 1, 0.3, 1) 1420ms both;
+}
+
+.animate-nce-door-glow {
+  transform-box: fill-box;
+  transform-origin: right center;
+  animation: nceDoorGlow 550ms cubic-bezier(0.16, 1, 0.3, 1) 1500ms both;
+}
+
+.animate-nce-bell-ripple {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: nceBellRipple 1050ms cubic-bezier(0.16, 1, 0.3, 1) 1450ms 2 both;
+}
+
+.animate-nce-steam {
+  animation: nceSteamRise 1200ms ease-out 1850ms infinite both;
+}
+
+@keyframes nceLogoBadgePop {
+  0% {
+    opacity: 0;
+    transform: translateY(16px) scale(0.55) rotate(-8deg);
+  }
+  60% {
+    opacity: 1;
+    transform: translateY(-3px) scale(1.08) rotate(2deg);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1) rotate(0deg);
+  }
+}
+
+@keyframes nceCartStrokeDraw {
+  from {
+    stroke-dashoffset: 68;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes nceLogoSheen {
+  0% {
+    opacity: 0;
+    transform: translateX(-140%) skewX(-22deg);
+  }
+  20% {
+    opacity: 0.75;
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(240%) skewX(-22deg);
+  }
+}
+
+@keyframes nceWordmarkSlide {
+  0% {
+    opacity: 0;
+    transform: translateY(12px) scale(0.94);
+    letter-spacing: 0.14em;
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    letter-spacing: -0.02em;
+  }
+}
+
+@keyframes nceLogoAccentBar {
+  0% {
+    opacity: 0;
+    transform: scaleX(0);
+  }
+  100% {
+    opacity: 1;
+    transform: scaleX(1);
+  }
+}
+
+.animate-nce-logo-badge {
+  animation: nceLogoBadgePop 620ms cubic-bezier(0.16, 1, 0.3, 1) 1280ms both;
+}
+
+.animate-nce-cart-draw {
+  stroke-dasharray: 68;
+  stroke-dashoffset: 68;
+  animation: nceCartStrokeDraw 700ms cubic-bezier(0.16, 1, 0.3, 1) 1520ms forwards;
+}
+
+.animate-nce-logo-sheen {
+  animation: nceLogoSheen 950ms cubic-bezier(0.16, 1, 0.3, 1) 1950ms both;
+}
+
+.animate-nce-wordmark-left {
+  animation: nceWordmarkSlide 540ms cubic-bezier(0.16, 1, 0.3, 1) 1560ms both;
+}
+
+.animate-nce-wordmark-right {
+  animation: nceWordmarkSlide 540ms cubic-bezier(0.16, 1, 0.3, 1) 1700ms both;
+}
+
+.animate-nce-logo-bar {
+  transform-origin: center;
+  animation: nceLogoAccentBar 520ms cubic-bezier(0.16, 1, 0.3, 1) 1860ms both;
+}
+
+.animate-nce-countdown-opening {
+  transform-origin: left center;
+  animation: nceCountdownBar 4300ms linear forwards;
 }
 
 @media (prefers-reduced-motion: reduce) {

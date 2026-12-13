@@ -218,8 +218,8 @@
         "image": {
           "type": "string",
           "minLength": 1,
-          "maxLength": 500,
-          "description": "Primary product image URL."
+          "maxLength": 150000,
+          "description": "Primary product image URL or compressed gallery data URL."
         },
         "variantLabel": {
           "type": "string",
@@ -290,8 +290,8 @@
         "image": {
           "type": "string",
           "minLength": 1,
-          "maxLength": 500,
-          "description": "Product thumbnail URL."
+          "maxLength": 150000,
+          "description": "Product thumbnail URL or compressed gallery data URL."
         },
         "price": {
           "type": "number",
@@ -405,6 +405,19 @@
         "isBestSeller": {
           "type": "boolean",
           "description": "Featured in Best Sellers."
+        },
+        "shopId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owning shop partner UID for partner-uploaded kitchen menu items."
+        },
+        "shopName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120,
+          "description": "Owning kitchen or store display name."
         },
         "createdAt": {
           "type": "string",
@@ -554,12 +567,95 @@
         },
         "estimatedDelivery": {
           "type": "string",
-          "maxLength": 60,
+          "maxLength": 100,
           "description": "Formatted estimated delivery date."
         },
         "statusHistory": {
           "type": "array",
-          "description": "Timeline entries (max 10)."
+          "description": "Timeline entries (max 10 on create, max 30 across updates)."
+        },
+        "feedback": {
+          "type": "object",
+          "description": "One-time customer star rating and review for food quality and delivery service on completed orders."
+        },
+        "cancellationNote": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Admin or partner reason/issue message sent to the customer when an order is cancelled."
+        },
+        "deliveryCode": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 4,
+          "pattern": "^[0-9]{4}$",
+          "description": "Auto-generated 4-digit rider delivery verification PIN sent to customer app notification when Out for Delivery."
+        },
+        "deliveryCodeGeneratedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "ISO timestamp when the 4-digit delivery code was generated."
+        },
+        "deliveryCodeVerified": {
+          "type": "boolean",
+          "description": "True once the rider verifies the customer's 4-digit PIN at handover."
+        },
+        "acceptedByShopId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Shop/Restaurant ID (owner UID) that claimed and controls this order."
+        },
+        "acceptedByShopName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Display name of the shop or restaurant that accepted the order."
+        },
+        "acceptedByShopPhone": {
+          "type": "string",
+          "maxLength": 20,
+          "description": "10-digit contact phone of the fulfilling shop or restaurant."
+        },
+        "acceptedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "ISO timestamp when the shop or restaurant accepted this order."
+        },
+        "razorpayOrderId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Razorpay Order ID (order_...) or legacy payment reference."
+        },
+        "razorpayPaymentId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Razorpay verified payment ID (pay_...) or legacy UTR reference."
+        },
+        "assignedRiderId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Assigned delivery rider Firebase Auth UID."
+        },
+        "assignedRiderName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100,
+          "description": "Assigned delivery rider full name."
+        },
+        "assignedRiderPhone": {
+          "type": "string",
+          "pattern": "^[6-9][0-9]{9}$",
+          "maxLength": 10,
+          "description": "Assigned delivery rider 10-digit Indian phone number."
+        },
+        "riderLocation": {
+          "type": "object",
+          "description": "Live rider GPS coordinate snapshot { lat, lng, updatedAt }."
         },
         "createdAt": {
           "type": "string",
@@ -618,6 +714,471 @@
         }
       },
       "required": ["email", "subscribedAt"]
+    },
+    "PromoBanner": {
+      "title": "PromoBanner",
+      "description": "Admin-managed promotional and festival hero banner displayed on the storefront.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Banner document ID."
+        },
+        "eyebrow": {
+          "type": "string",
+          "maxLength": 60,
+          "description": "Optional short campaign label (e.g., Diwali Special)."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 120,
+          "description": "Main hero banner headline."
+        },
+        "subtitle": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 280,
+          "description": "Supporting promotional description."
+        },
+        "ctaLabel": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40,
+          "description": "Primary call-to-action button label."
+        },
+        "targetCategory": {
+          "type": "string",
+          "enum": ["All", "Roti / Naan / Paratha", "Paneer Dishes", "Indian Vegetable", "Veg Starters", "Dal Dishes", "Chicken Curry Items", "Chinese", "Egg Items", "Biryani / Rice / Pulao", "Chicken Tandoori & Kebabs", "Non-Veg Starters", "Mutton Items", "Soup", "Raita", "Salad", "Fresh Produce", "Dairy & Bakery", "Hot Meals & Tiffins", "Snacks & Street Food", "Staples & Grains", "Beverages & Coffee", "Sweets & Desserts", "Meat & Seafood"],
+          "description": "Catalog category opened when clicking the banner CTA."
+        },
+        "dealsOnly": {
+          "type": "boolean",
+          "description": "Whether clicking the CTA filters to Deal of the Day items."
+        },
+        "promoCode": {
+          "type": "string",
+          "maxLength": 24,
+          "description": "Optional coupon code highlighted on the banner."
+        },
+        "image": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 250000,
+          "description": "Banner image asset path, HTTPS URL, or compressed gallery poster data URL."
+        },
+        "isActive": {
+          "type": "boolean",
+          "description": "Whether the banner is live on the home storefront."
+        },
+        "sortOrder": {
+          "type": "integer",
+          "description": "Display priority order (lower numbers appear first)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Banner creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Banner last update timestamp."
+        }
+      },
+      "required": ["id", "title", "subtitle", "ctaLabel", "targetCategory", "dealsOnly", "image", "isActive", "sortOrder", "createdAt", "updatedAt"]
+    },
+    "DealNotification": {
+      "title": "DealNotification",
+      "description": "Admin-published in-app deal alert and promotional notification sent to shoppers.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Deal notification document ID."
+        },
+        "badge": {
+          "type": "string",
+          "maxLength": 32,
+          "description": "Optional short highlight tag (e.g., FLASH DEAL, WEEKEND OFFER)."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 100,
+          "description": "Notification headline shown in Bell Center and live popup."
+        },
+        "message": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 300,
+          "description": "Detailed promotional message attracting shoppers to the deal."
+        },
+        "promoCode": {
+          "type": "string",
+          "maxLength": 24,
+          "description": "Optional coupon code that shoppers can copy or auto-apply."
+        },
+        "ctaLabel": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40,
+          "description": "Action button text (e.g., Grab Deal)."
+        },
+        "targetCategory": {
+          "type": "string",
+          "enum": ["All", "Roti / Naan / Paratha", "Paneer Dishes", "Indian Vegetable", "Veg Starters", "Dal Dishes", "Chicken Curry Items", "Chinese", "Egg Items", "Biryani / Rice / Pulao", "Chicken Tandoori & Kebabs", "Non-Veg Starters", "Mutton Items", "Soup", "Raita", "Salad", "Fresh Produce", "Dairy & Bakery", "Hot Meals & Tiffins", "Snacks & Street Food", "Staples & Grains", "Beverages & Coffee", "Sweets & Desserts", "Meat & Seafood"],
+          "description": "Storefront category opened when clicking the notification CTA."
+        },
+        "dealsOnly": {
+          "type": "boolean",
+          "description": "Whether clicking the CTA filters catalog to Deal of the Day items."
+        },
+        "isActive": {
+          "type": "boolean",
+          "description": "Whether the deal alert is currently active and visible to shoppers."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Notification creation server timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Notification last update server timestamp."
+        }
+      },
+      "required": ["id", "title", "message", "ctaLabel", "targetCategory", "dealsOnly", "isActive", "createdAt", "updatedAt"]
+    },
+    "ShopAccount": {
+      "title": "ShopAccount",
+      "description": "Registered restaurant or grocery shop partner account capable of receiving broadcast orders and controlling claimed orders.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Shop document ID matching owner Firebase Auth UID."
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner Firebase Auth UID."
+        },
+        "ownerEmail": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 200,
+          "description": "Owner verified email address."
+        },
+        "ownerName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100,
+          "description": "Shop or restaurant owner full name."
+        },
+        "shopName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120,
+          "description": "Registered restaurant or store display name."
+        },
+        "shopType": {
+          "type": "string",
+          "enum": ["Restaurant & Cloud Kitchen", "Grocery & Fresh Mart", "Bakery & Sweets", "Both Restaurant & Grocery"],
+          "description": "Partner business category."
+        },
+        "phone": {
+          "type": "string",
+          "pattern": "^[6-9][0-9]{9}$",
+          "maxLength": 10,
+          "description": "10-digit Indian business mobile number."
+        },
+        "address": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 250,
+          "description": "Shop street address and locality."
+        },
+        "city": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80,
+          "description": "City name."
+        },
+        "pincode": {
+          "type": "string",
+          "pattern": "^[1-9][0-9]{5}$",
+          "maxLength": 6,
+          "description": "6-digit Indian pincode."
+        },
+        "serviceablePincodes": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]{5}$"
+          },
+          "minItems": 1,
+          "maxItems": 25,
+          "description": "List of 6-digit Indian pincodes served by this shop/restaurant."
+        },
+        "fssaiOrGst": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "Optional FSSAI license or GSTIN identifier."
+        },
+        "ownerAadhaarNumber": {
+          "type": "string",
+          "pattern": "^[2-9][0-9]{11}$",
+          "minLength": 12,
+          "maxLength": 12,
+          "description": "12-digit Indian Aadhaar Card number of the shop or restaurant owner (PII-isolated to owner and admin)."
+        },
+        "ownerAadhaarImage": {
+          "type": "string",
+          "maxLength": 150000,
+          "description": "Optional compressed photo or Cloud Storage URL of the owner Aadhaar card front document."
+        },
+        "aadhaarVerified": {
+          "type": "boolean",
+          "description": "Admin-controlled Aadhaar KYC verification flag."
+        },
+        "isOpen": {
+          "type": "boolean",
+          "description": "Whether the shop is currently open and receiving live order alerts."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Active", "Suspended"],
+          "description": "Account moderation status controlled by Super Admin."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Registration server timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last update server timestamp."
+        }
+      },
+      "required": ["id", "ownerUid", "ownerEmail", "ownerName", "shopName", "shopType", "phone", "address", "city", "pincode", "isOpen", "status", "createdAt", "updatedAt"]
+    },
+    "RiderAccount": {
+      "title": "RiderAccount",
+      "description": "Registered delivery rider partner account for claiming deliveries and streaming GPS tracking.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Rider document ID matching Firebase Auth UID."
+        },
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Rider Firebase Auth UID."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 200,
+          "description": "Rider verified email."
+        },
+        "fullName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100,
+          "description": "Rider full name."
+        },
+        "phone": {
+          "type": "string",
+          "pattern": "^[6-9][0-9]{9}$",
+          "maxLength": 10,
+          "description": "10-digit Indian phone number."
+        },
+        "vehicleType": {
+          "type": "string",
+          "enum": ["Bike", "Scooter", "Cycle", "EV Scooter"],
+          "description": "Delivery vehicle type."
+        },
+        "vehicleNumber": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 24,
+          "description": "Optional vehicle registration number."
+        },
+        "city": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80,
+          "description": "Primary delivery city."
+        },
+        "pincode": {
+          "type": "string",
+          "pattern": "^[1-9][0-9]{5}$",
+          "maxLength": 6,
+          "description": "Primary 6-digit Indian delivery pincode."
+        },
+        "isOnline": {
+          "type": "boolean",
+          "description": "Whether rider is currently on duty."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Active", "Suspended"],
+          "description": "Account moderation status controlled by Admin."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Registration server timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last update server timestamp."
+        }
+      },
+      "required": ["id", "uid", "email", "fullName", "phone", "vehicleType", "city", "pincode", "isOnline", "status", "createdAt", "updatedAt"]
+    },
+    "Storefront": {
+      "title": "Storefront",
+      "description": "Public PII-free restaurant/shop availability and serviceable pincode directory.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Shop document ID matching owner UID."
+        },
+        "shopName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120,
+          "description": "Public restaurant or store name."
+        },
+        "shopType": {
+          "type": "string",
+          "enum": ["Restaurant & Cloud Kitchen", "Grocery & Fresh Mart", "Bakery & Sweets", "Both Restaurant & Grocery"],
+          "description": "Business category."
+        },
+        "city": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80,
+          "description": "City name."
+        },
+        "pincode": {
+          "type": "string",
+          "pattern": "^[1-9][0-9]{5}$",
+          "maxLength": 6,
+          "description": "Primary 6-digit Indian pincode."
+        },
+        "serviceablePincodes": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]{5}$"
+          },
+          "minItems": 1,
+          "maxItems": 25,
+          "description": "All 6-digit pincodes served by this storefront."
+        },
+        "isOpen": {
+          "type": "boolean",
+          "description": "Whether the restaurant/shop is currently open for orders."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Active", "Suspended"],
+          "description": "Moderation status mirrored from ShopAccount."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last update timestamp."
+        }
+      },
+      "required": ["id", "shopName", "shopType", "city", "pincode", "serviceablePincodes", "isOpen", "status", "updatedAt"]
+    },
+    "ServiceWaitlistRequest": {
+      "title": "ServiceWaitlistRequest",
+      "description": "Customer notification request submitted when a pincode has no active restaurant coverage.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Waitlist document ID."
+        },
+        "pincode": {
+          "type": "string",
+          "pattern": "^[1-9][0-9]{5}$",
+          "maxLength": 6,
+          "description": "Requested 6-digit Indian pincode."
+        },
+        "city": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "Optional detected city or region for the pincode."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 200,
+          "description": "Customer email to notify when service launches."
+        },
+        "phone": {
+          "type": "string",
+          "pattern": "^[6-9][0-9]{9}$",
+          "maxLength": 10,
+          "description": "Optional 10-digit Indian phone number."
+        },
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Optional signed-in customer UID."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Pending", "Notified"],
+          "description": "Notification fulfillment status."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Request submission timestamp."
+        },
+        "notifiedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Admin notification timestamp."
+        }
+      },
+      "required": ["id", "pincode", "email", "status", "createdAt"]
     }
   },
   "firestore": {
@@ -639,7 +1200,7 @@
     },
     "/products/{productId}": {
       "schema": { "$ref": "#/entities/Product" },
-      "description": "Publicly readable marketplace product catalog; admin-only writes."
+      "description": "Publicly readable marketplace product catalog; admin or owning active shop writes, plus verified customer atomic stock decrement."
     },
     "/products/{productId}/reviews/{reviewId}": {
       "schema": { "$ref": "#/entities/Review" },
@@ -647,15 +1208,39 @@
     },
     "/orders/{orderId}": {
       "schema": { "$ref": "#/entities/Order" },
-      "description": "Customer orders with owner/admin RBAC and status transition locks."
+      "description": "Customer orders with strict owner/shop/rider/admin RBAC and atomic claim & status transition locks."
+    },
+    "/shops/{shopId}": {
+      "schema": { "$ref": "#/entities/ShopAccount" },
+      "description": "Registered restaurant and shop partner accounts keyed by owner UID."
+    },
+    "/riders/{riderId}": {
+      "schema": { "$ref": "#/entities/RiderAccount" },
+      "description": "Registered delivery rider accounts keyed by rider UID."
     },
     "/admins/{userId}": {
       "schema": { "$ref": "#/entities/AdminUser" },
-      "description": "Seller/Admin authorization documents."
+      "description": "Authorized admin registry documents."
     },
     "/newsletter/{subscriberId}": {
       "schema": { "$ref": "#/entities/NewsletterSubscriber" },
       "description": "Newsletter subscription records."
+    },
+    "/banners/{bannerId}": {
+      "schema": { "$ref": "#/entities/PromoBanner" },
+      "description": "Publicly readable storefront hero and festival deal banners; admin-only writes."
+    },
+    "/dealNotifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/DealNotification" },
+      "description": "Publicly readable deal alerts and promotional notifications; admin-only writes."
+    },
+    "/storefronts/{shopId}": {
+      "schema": { "$ref": "#/entities/Storefront" },
+      "description": "Publicly readable PII-free restaurant/shop availability and serviceable pincodes."
+    },
+    "/serviceWaitlist/{requestId}": {
+      "schema": { "$ref": "#/entities/ServiceWaitlistRequest" },
+      "description": "Unserviceable pincode customer notification waitlist requests."
     }
   }
 }

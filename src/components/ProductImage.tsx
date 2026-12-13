@@ -63,6 +63,22 @@ function CategoryIcon({ category }: { category?: string }) {
   }
 }
 
+function isSafeImageSrc(src?: string): boolean {
+  if (!src) return false;
+  const trimmed = src.trim();
+  if (!trimmed) return false;
+  if (trimmed.startsWith('/')) return !trimmed.startsWith('//');
+  if (/^data:image\/(png|jpeg|jpg|webp|gif);base64,[a-zA-Z0-9+/=]+$/i.test(trimmed)) {
+    return true;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
 export const ProductImage: React.FC<ProductImageProps> = ({
   src,
   alt,
@@ -76,7 +92,7 @@ export const ProductImage: React.FC<ProductImageProps> = ({
     setFailed(false);
   }, [src]);
 
-  if (!src || failed) {
+  if (!isSafeImageSrc(src) || failed) {
     return (
       <div
         className={`w-full h-full bg-gradient-to-br from-slate-100 to-slate-200/80 flex flex-col items-center justify-center p-4 text-center ${className}`}

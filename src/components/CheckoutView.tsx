@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
-  Building2,
   Check,
   CheckCircle2,
   CreditCard,
@@ -10,9 +9,9 @@ import {
   LocateFixed,
   Lock,
   MapPin,
+  Minus,
   Plus,
   Printer,
-  QrCode,
   ShieldCheck,
   Smartphone,
   Wallet,
@@ -24,6 +23,40 @@ import { formatExpressEta, formatINR, lookupPincode, sanitizeId } from '../utils
 import { detectCurrentLocation } from '../utils/location';
 import { calculateCartPricing } from './CartView';
 import { ProductImage } from './ProductImage';
+import { ServiceWaitlistCard } from './ServiceWaitlistCard';
+
+interface RazorpayHandlerResponse {
+  razorpay_order_id: string;
+  razorpay_payment_id: string;
+  razorpay_signature: string;
+}
+
+interface RazorpayInstance {
+  open: () => void;
+  on: (event: string, cb: (resp: { error?: { description?: string } }) => void) => void;
+}
+
+function loadRazorpayCheckoutScript(): Promise<boolean> {
+  return new Promise((resolve) => {
+    const win = window as unknown as { Razorpay?: new (opts: Record<string, unknown>) => RazorpayInstance };
+    if (win.Razorpay) {
+      resolve(true);
+      return;
+    }
+    const existing = document.querySelector('script[src="https://checkout.razorpay.com/v1/checkout.js"]');
+    if (existing) {
+      existing.addEventListener('load', () => resolve(true), { once: true });
+      existing.addEventListener('error', () => resolve(false), { once: true });
+      return;
+    }
+    const script = document.createElement('script');
+    script.src = 'https://checkout.razorpay.com/v1/checkout.js';
+    script.async = true;
+    script.onload = () => resolve(true);
+    script.onerror = () => resolve(false);
+    document.body.appendChild(script);
+  });
+}
 
 function downloadInvoiceText(order: Order) {
   const lines = [
@@ -34,6 +67,8 @@ function downloadInvoiceText(order: Order) {
     `Order Date:      ${new Date().toLocaleDateString('en-IN')}`,
     `Status:          ${order.status}`,
     `Payment Method:  ${order.paymentMethod} (${order.paymentStatus})`,
+    ...(order.razorpayOrderId ? [`Gateway Ref ID:  ${order.razorpayOrderId}`] : []),
+    ...(order.razorpayPaymentId ? [`Payment ID:      ${order.razorpayPaymentId}`] : []),
     `Est. Delivery:   ${order.estimatedDelivery}`,
     '',
     'SHIPPING ADDRESS:',
@@ -78,8 +113,14 @@ export const CheckoutView: React.FC<{
   const {
     user,
     userProfile,
+    products,
     cartItems,
     addresses,
+    updateCartQty,
+    updateCartItemVariant,
+    storefrontsLoaded,
+    checkPincodeServiceability,
+    isProductAvailableAtLocation,
     deliveryLocation,
     setDeliveryPincode,
     emptyActiveCart,
@@ -111,16 +152,28 @@ export const CheckoutView: React.FC<{
     deliveryInstructions: userProfile?.deliveryInstructions || '',
   });
 
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('UPI');
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('COD');
   const [deliverySlot, setDeliverySlot] = useState<'express' | 'standard' | 'morning'>('express');
-  const [upiId, setUpiId] = useState('');
-  const [upiMode, setUpiMode] = useState<'id' | 'qr'>('id');
-  const [cardNumber, setCardNumber] = useState('');
-  const [cardExpiry, setCardExpiry] = useState('');
-  const [cardCvv, setCardCvv] = useState('');
-  const [cardName, setCardName] = useState('');
-  const [selectedBank, setSelectedBank] = useState('HDFC Bank');
   const [placingOrder, setPlacingOrder] = useState(false);
+  const [razorpayEnabled, setRazorpayEnabled] = useState(false);
+  const [razorpayConfigLoaded, setRazorpayConfigLoaded] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    fetch('/api/payments/config')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { enabled?: boolean } | null) => {
+        if (!active) return;
+        setRazorpayEnabled(Boolean(data?.enabled));
+        setRazorpayConfigLoaded(true);
+      })
+      .catch(() => {
+        if (active) setRazorpayConfigLoaded(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (addresses.length > 0 && !selectedAddressId) {
@@ -149,6 +202,31 @@ export const CheckoutView: React.FC<{
   const selectedAddress: Address | null = useMemo(
     () => addresses.find((a) => a.id === selectedAddressId) || null,
     [addresses, selectedAddressId]
+  );
+
+  const productMap = useMemo(() => new Map(products.map((p) => [p.id, p])), [products]);
+
+  const getAddressCheck = (pincode: string) => {
+    const serviceInfo = checkPincodeServiceability(pincode);
+    const unavailableItems = !storefrontsLoaded
+      ? []
+      : cartItems.filter((item) => {
+          const prod = productMap.get(item.productId);
+          return prod ? !isProductAvailableAtLocation(prod, pincode) : !serviceInfo.isServiceable;
+        });
+    const canOrder =
+      !storefrontsLoaded || (serviceInfo.isServiceable && unavailableItems.length === 0);
+    return { serviceInfo, unavailableItems, canOrder };
+  };
+
+  const selectedAddressCheck = useMemo(
+    () => (selectedAddress ? getAddressCheck(selectedAddress.pincode) : null),
+    [selectedAddress, checkPincodeServiceability, storefrontsLoaded, cartItems, productMap, isProductAvailableAtLocation]
+  );
+
+  const newAddressServiceInfo = useMemo(
+    () => checkPincodeServiceability(addrForm.pincode),
+    [checkPincodeServiceability, addrForm.pincode]
   );
 
   const handleDetectGps = async () => {
@@ -221,8 +299,18 @@ export const CheckoutView: React.FC<{
     );
     setSelectedAddressId(newId);
     setShowNewAddressForm(false);
-    setStep(2);
-    notify('Delivery address saved');
+    const cleanNewPin = addrForm.pincode.trim();
+    setDeliveryPincode(cleanNewPin, { city: addrForm.city.trim(), state: addrForm.state.trim() });
+    const check = getAddressCheck(cleanNewPin);
+    if (check.canOrder) {
+      setStep(2);
+      notify('Delivery address saved');
+    } else {
+      notify(
+        'Address saved, but no service is available at this pincode yet. We will inform you when we will be available.',
+        'error'
+      );
+    }
   };
 
   const handlePlaceOrder = async () => {
@@ -239,17 +327,10 @@ export const CheckoutView: React.FC<{
       notify('Your cart is empty', 'error');
       return;
     }
-
-    if (paymentMethod === 'UPI' && upiMode === 'id' && !/^[\w.-]+@[\w.-]+$/.test(upiId.trim())) {
-      notify('Enter a valid UPI ID (e.g., name@okhdfcbank) or switch to QR Scan', 'error');
+    if (storefrontsLoaded && selectedAddressCheck && !selectedAddressCheck.canOrder) {
+      notify('No service available here. We will inform you when we will be available.', 'error');
+      setStep(1);
       return;
-    }
-    if (paymentMethod === 'Card') {
-      const digits = cardNumber.replace(/\s+/g, '');
-      if (digits.length < 12 || !cardExpiry.trim() || cardCvv.length < 3 || !cardName.trim()) {
-        notify('Please complete your card number, expiry, CVV, and cardholder name', 'error');
-        return;
-      }
     }
 
     setPlacingOrder(true);
@@ -263,6 +344,103 @@ export const CheckoutView: React.FC<{
           : deliverySlot === 'standard'
             ? 'Today, within 45–60 mins'
             : 'Tomorrow Morning, 7:00 AM – 9:00 AM';
+
+      let verifiedRazorpayOrderId: string | undefined;
+      let verifiedRazorpayPaymentId: string | undefined;
+
+      if (paymentMethod !== 'COD') {
+        if (!razorpayEnabled) {
+          throw new Error(
+            'Online payments need RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET in Secrets. Please choose Cash on Delivery for now.'
+          );
+        }
+
+        const scriptReady = await loadRazorpayCheckoutScript();
+        const win = window as unknown as { Razorpay?: new (opts: Record<string, unknown>) => RazorpayInstance };
+        if (!scriptReady || !win.Razorpay) {
+          throw new Error('Could not load Razorpay checkout SDK. Check your connection or use Cash on Delivery.');
+        }
+
+        const idToken = await user.getIdToken();
+        const orderRes = await fetch('/api/payments/razorpay/order', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${idToken}`,
+          },
+          body: JSON.stringify({
+            items: cartItems.map((c) => ({
+              productId: c.productId,
+              price: c.price,
+              mrp: c.mrp,
+              quantity: c.quantity,
+            })),
+            couponCode: appliedCoupon || undefined,
+          }),
+        });
+
+        const rzpData = (await orderRes.json()) as {
+          razorpayOrderId?: string;
+          amount?: number;
+          currency?: string;
+          keyId?: string;
+          error?: string;
+        };
+
+        if (!orderRes.ok || !rzpData.razorpayOrderId || !rzpData.keyId) {
+          throw new Error(rzpData.error || 'Could not initiate online payment.');
+        }
+
+        const paymentProof = await new Promise<RazorpayHandlerResponse>((resolve, reject) => {
+          const instance = new win.Razorpay!({
+            key: rzpData.keyId,
+            amount: rzpData.amount,
+            currency: rzpData.currency || 'INR',
+            name: 'NCE CART',
+            description: `Express Order ${orderId}`,
+            order_id: rzpData.razorpayOrderId,
+            prefill: {
+              name: selectedAddress.fullName,
+              email: user.email || '',
+              contact: selectedAddress.phone,
+            },
+            theme: { color: '#FC8019' },
+            modal: {
+              ondismiss: () => reject(new Error('Payment cancelled before completion.')),
+            },
+            handler: (resp: RazorpayHandlerResponse) => resolve(resp),
+          });
+          instance.on('payment.failed', (fail) => {
+            reject(new Error(fail?.error?.description || 'Payment failed. Please retry or use Cash on Delivery.'));
+          });
+          instance.open();
+        });
+
+        const verifyRes = await fetch('/api/payments/razorpay/verify', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${idToken}`,
+          },
+          body: JSON.stringify(paymentProof),
+        });
+
+        const verifyBody = (await verifyRes.json()) as {
+          verified?: boolean;
+          razorpayOrderId?: string;
+          razorpayPaymentId?: string;
+          error?: string;
+        };
+
+        if (!verifyRes.ok || !verifyBody.verified) {
+          throw new Error(verifyBody.error || 'Payment signature verification failed.');
+        }
+
+        verifiedRazorpayOrderId = verifyBody.razorpayOrderId;
+        verifiedRazorpayPaymentId = verifyBody.razorpayPaymentId;
+      }
+
+      const isPaidOnline = Boolean(verifiedRazorpayOrderId && verifiedRazorpayPaymentId);
 
       const orderPayload: Omit<Order, 'createdAt' | 'updatedAt'> = {
         id: orderId,
@@ -291,8 +469,10 @@ export const CheckoutView: React.FC<{
             ? { deliveryInstructions: selectedAddress.deliveryInstructions }
             : {}),
         },
-        paymentMethod,
-        paymentStatus: paymentMethod === 'COD' ? 'Pending' : 'Paid',
+        paymentMethod: isPaidOnline ? paymentMethod : 'COD',
+        paymentStatus: isPaidOnline ? 'Paid' : 'Pending',
+        ...(verifiedRazorpayOrderId ? { razorpayOrderId: verifiedRazorpayOrderId } : {}),
+        ...(verifiedRazorpayPaymentId ? { razorpayPaymentId: verifiedRazorpayPaymentId } : {}),
         ...(appliedCoupon ? { couponCode: appliedCoupon } : {}),
         totalMrp: pricing.totalMrp,
         productDiscount: pricing.productDiscount,
@@ -305,7 +485,9 @@ export const CheckoutView: React.FC<{
           {
             status: 'Ordered',
             timestamp: new Date().toISOString(),
-            note: `Order placed via ${paymentMethod}`,
+            note: isPaidOnline
+              ? `Order placed & verified online via ${paymentMethod} (${verifiedRazorpayPaymentId})`
+              : 'Order placed via Cash on Delivery',
           },
         ],
       };
@@ -315,9 +497,9 @@ export const CheckoutView: React.FC<{
       setAppliedCoupon('');
       setLastCreatedOrder(orderPayload as Order);
       setStep(4, { replace: true });
-      notify('Order placed successfully!');
-    } catch {
-      notify('Could not place order. Please check your details and try again.', 'error');
+      notify(isPaidOnline ? 'Payment verified & order confirmed!' : 'Order placed successfully!');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Could not complete checkout.', 'error');
     } finally {
       setPlacingOrder(false);
     }
@@ -405,6 +587,22 @@ export const CheckoutView: React.FC<{
                   {lastCreatedOrder.paymentMethod} ({lastCreatedOrder.paymentStatus})
                 </span>
               </div>
+              {lastCreatedOrder.razorpayOrderId && (
+                <div className="flex justify-between text-slate-700 gap-2">
+                  <span>Razorpay Order / Link ID</span>
+                  <span className="font-mono text-xs text-slate-900 break-all">
+                    {lastCreatedOrder.razorpayOrderId}
+                  </span>
+                </div>
+              )}
+              {lastCreatedOrder.razorpayPaymentId && (
+                <div className="flex justify-between text-slate-700 gap-2">
+                  <span>Razorpay Payment ID</span>
+                  <span className="font-mono text-xs text-slate-900 break-all">
+                    {lastCreatedOrder.razorpayPaymentId}
+                  </span>
+                </div>
+              )}
               <div className="flex justify-between text-slate-700">
                 <span>Total MRP</span>
                 <span>{formatINR(lastCreatedOrder.totalMrp)}</span>
@@ -593,40 +791,69 @@ export const CheckoutView: React.FC<{
               <div className="p-6 space-y-5">
                 {addresses.length > 0 && !showNewAddressForm && (
                   <div className="space-y-3">
-                    {addresses.map((addr) => (
-                      <label
-                        key={addr.id}
-                        className={`block border rounded-xl p-4 cursor-pointer transition-colors ${
-                          selectedAddressId === addr.id
-                            ? 'border-[#FC8019] bg-orange-50/50'
-                            : 'border-slate-200 hover:border-slate-300'
-                        }`}
-                      >
-                        <div className="flex items-start gap-3">
-                          <input
-                            type="radio"
-                            name="selected-address"
-                            checked={selectedAddressId === addr.id}
-                            onChange={() => setSelectedAddressId(addr.id)}
-                            className="mt-1 accent-[#FC8019]"
-                          />
-                          <div className="flex-1 text-sm">
-                            <p className="font-bold text-slate-900">
-                              {addr.fullName} · <span className="text-xs font-semibold text-[#FC8019]">{addr.addressType}</span>
-                            </p>
-                            <p className="text-slate-600 mt-0.5">
-                              {addr.street}
-                              {addr.landmark ? ` (Near ${addr.landmark})` : ''}, {addr.city}, {addr.state} —{' '}
-                              <span className="font-mono">{addr.pincode}</span>
-                            </p>
-                            <p className="text-xs text-slate-500 font-mono mt-1">Mobile: +91 {addr.phone}</p>
-                            {addr.deliveryInstructions && (
-                              <p className="text-xs text-slate-500 mt-0.5">Note: {addr.deliveryInstructions}</p>
-                            )}
+                    {addresses.map((addr) => {
+                      const check = getAddressCheck(addr.pincode);
+                      return (
+                        <label
+                          key={addr.id}
+                          className={`block border rounded-xl p-4 cursor-pointer transition-colors ${
+                            selectedAddressId === addr.id
+                              ? 'border-[#FC8019] bg-orange-50/50'
+                              : 'border-slate-200 hover:border-slate-300'
+                          }`}
+                        >
+                          <div className="flex items-start gap-3">
+                            <input
+                              type="radio"
+                              name="selected-address"
+                              checked={selectedAddressId === addr.id}
+                              onChange={() => {
+                                setSelectedAddressId(addr.id);
+                                setDeliveryPincode(addr.pincode, { city: addr.city, state: addr.state });
+                              }}
+                              className="mt-1 accent-[#FC8019]"
+                            />
+                            <div className="flex-1 text-sm">
+                              <div className="flex items-center justify-between gap-2 flex-wrap">
+                                <p className="font-bold text-slate-900">
+                                  {addr.fullName} ·{' '}
+                                  <span className="text-xs font-semibold text-[#FC8019]">{addr.addressType}</span>
+                                </p>
+                                {storefrontsLoaded && (
+                                  <span
+                                    className={`px-2 py-0.5 rounded-md text-[11px] font-bold ${
+                                      check.canOrder
+                                        ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                        : 'bg-amber-50 text-amber-800 border border-amber-200'
+                                    }`}
+                                  >
+                                    {check.canOrder ? 'Service Available' : 'No Service'}
+                                  </span>
+                                )}
+                              </div>
+                              <p className="text-slate-600 mt-0.5">
+                                {addr.street}
+                                {addr.landmark ? ` (Near ${addr.landmark})` : ''}, {addr.city}, {addr.state} —{' '}
+                                <span className="font-mono">{addr.pincode}</span>
+                              </p>
+                              <p className="text-xs text-slate-500 font-mono mt-1">Mobile: +91 {addr.phone}</p>
+                              {addr.deliveryInstructions && (
+                                <p className="text-xs text-slate-500 mt-0.5">Note: {addr.deliveryInstructions}</p>
+                              )}
+                            </div>
                           </div>
-                        </div>
-                      </label>
-                    ))}
+                        </label>
+                      );
+                    })}
+
+                    {storefrontsLoaded && selectedAddress && selectedAddressCheck && !selectedAddressCheck.canOrder && (
+                      <ServiceWaitlistCard
+                        pincode={selectedAddress.pincode}
+                        city={selectedAddress.city}
+                        closedShopNames={selectedAddressCheck.serviceInfo.closedStorefronts.map((s) => s.shopName)}
+                        compact
+                      />
+                    )}
 
                     <div className="flex items-center justify-between pt-2 flex-wrap gap-3">
                       <button
@@ -640,11 +867,13 @@ export const CheckoutView: React.FC<{
 
                       <button
                         type="button"
-                        disabled={!selectedAddress}
+                        disabled={!selectedAddress || (storefrontsLoaded && Boolean(selectedAddressCheck && !selectedAddressCheck.canOrder))}
                         onClick={() => setStep(2)}
-                        className="px-6 py-2.5 bg-[#15803D] hover:bg-[#166534] text-white text-sm font-bold rounded-lg cursor-pointer"
+                        className="px-6 py-2.5 bg-[#15803D] hover:bg-[#166534] disabled:bg-slate-200 disabled:text-slate-500 text-white text-sm font-bold rounded-lg cursor-pointer disabled:cursor-not-allowed"
                       >
-                        Deliver Here
+                        {storefrontsLoaded && selectedAddressCheck && !selectedAddressCheck.canOrder
+                          ? `No Service at ${selectedAddress?.pincode}`
+                          : 'Deliver Here'}
                       </button>
                     </div>
                   </div>
@@ -810,6 +1039,23 @@ export const CheckoutView: React.FC<{
                       </div>
                     </div>
 
+                    {storefrontsLoaded && newAddressServiceInfo.isValid && newAddressServiceInfo.isServiceable && (
+                      <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs font-semibold text-emerald-800">
+                        ✓ Service available in {addrForm.city || newAddressServiceInfo.city} ({newAddressServiceInfo.pincode}) ·{' '}
+                        {newAddressServiceInfo.availableStorefronts.length} open restaurant
+                        {newAddressServiceInfo.availableStorefronts.length === 1 ? '' : 's'}
+                      </div>
+                    )}
+
+                    {storefrontsLoaded && newAddressServiceInfo.isValid && !newAddressServiceInfo.isServiceable && (
+                      <ServiceWaitlistCard
+                        pincode={newAddressServiceInfo.pincode}
+                        city={addrForm.city || newAddressServiceInfo.city}
+                        closedShopNames={newAddressServiceInfo.closedStorefronts.map((s) => s.shopName)}
+                        compact
+                      />
+                    )}
+
                     <div className="flex items-center gap-3 pt-2">
                       <button
                         type="submit"
@@ -858,28 +1104,95 @@ export const CheckoutView: React.FC<{
             {step === 2 && (
               <div className="p-6 space-y-4">
                 <div className="divide-y divide-slate-100">
-                  {cartItems.map((item) => (
-                    <div key={item.id} className="py-3 flex items-center gap-4">
-                      <div className="w-16 h-14 rounded-lg bg-[#F1F5F9] overflow-hidden shrink-0">
-                        <ProductImage
-                          src={item.image}
-                          alt={item.title}
-                          title={item.title}
-                          className="w-full h-full object-cover"
-                        />
+                  {cartItems.map((item) => {
+                    const prod = productMap.get(item.productId);
+                    const multiVariants =
+                      prod?.variants && prod.variants.length > 1 ? prod.variants : null;
+                    return (
+                      <div key={item.id} className="py-3.5 flex items-start gap-3 sm:gap-4">
+                        <div className="w-16 h-14 rounded-lg bg-[#F1F5F9] overflow-hidden shrink-0">
+                          <ProductImage
+                            src={item.image}
+                            alt={item.title}
+                            title={item.title}
+                            className="w-full h-full object-cover"
+                          />
+                        </div>
+                        <div className="flex-1 min-w-0 space-y-2">
+                          <div>
+                            <p className="text-sm font-semibold text-slate-900 line-clamp-1">{item.title}</p>
+                            <p className="text-xs text-slate-500">
+                              {item.brand}
+                              {item.variantLabel ? ` · ${item.variantLabel}` : ''}
+                            </p>
+                          </div>
+
+                          {multiVariants && prod && (
+                            <div
+                              className="flex items-center gap-1.5 flex-wrap"
+                              role="group"
+                              aria-label={`Select portion for ${item.title}`}
+                            >
+                              {multiVariants.map((v) => {
+                                const vLabel = [v.colorName, v.optionLabel].filter(Boolean).join(' · ');
+                                const vPrice = Math.max(1, prod.price + (v.priceDelta || 0));
+                                const isSelected =
+                                  item.variantLabel === vLabel ||
+                                  (!item.variantLabel && multiVariants[0].id === v.id);
+                                return (
+                                  <button
+                                    key={v.id}
+                                    type="button"
+                                    disabled={v.stock <= 0}
+                                    onClick={() => void updateCartItemVariant(item.id, prod, v)}
+                                    className={`px-2.5 py-1 rounded-lg border text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap tabular-nums disabled:opacity-40 ${
+                                      isSelected
+                                        ? 'border-[#FC8019] bg-orange-50 text-[#FC8019] ring-1 ring-[#FC8019]'
+                                        : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-slate-300'
+                                    }`}
+                                  >
+                                    {v.optionLabel} · {formatINR(vPrice)}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          )}
+
+                          <div className="inline-flex items-center border border-slate-200 rounded-lg bg-white h-7">
+                            <button
+                              type="button"
+                              disabled={item.quantity <= 1}
+                              onClick={() => void updateCartQty(item.id, item.quantity - 1)}
+                              aria-label={`Decrease quantity of ${item.title}`}
+                              className="w-7 h-7 flex items-center justify-center text-slate-600 hover:bg-slate-50 disabled:opacity-40 cursor-pointer"
+                            >
+                              <Minus className="w-3 h-3" />
+                            </button>
+                            <span className="w-7 text-center text-xs font-mono font-bold tabular-nums text-slate-900">
+                              {item.quantity}
+                            </span>
+                            <button
+                              type="button"
+                              disabled={item.quantity >= 10}
+                              onClick={() => void updateCartQty(item.id, item.quantity + 1)}
+                              aria-label={`Increase quantity of ${item.title}`}
+                              className="w-7 h-7 flex items-center justify-center text-slate-600 hover:bg-slate-50 disabled:opacity-40 cursor-pointer"
+                            >
+                              <Plus className="w-3 h-3" />
+                            </button>
+                          </div>
+                        </div>
+                        <div className="text-right tabular-nums shrink-0">
+                          <p className="text-sm font-bold text-slate-900">
+                            {formatINR(item.price * item.quantity)}
+                          </p>
+                          <p className="text-[11px] text-slate-500">
+                            {formatINR(item.price)} × {item.quantity}
+                          </p>
+                        </div>
                       </div>
-                      <div className="flex-1 min-w-0">
-                        <p className="text-sm font-semibold text-slate-900 truncate">{item.title}</p>
-                        <p className="text-xs text-slate-500">
-                          {item.brand}
-                          {item.variantLabel ? ` · ${item.variantLabel}` : ''} · Qty: {item.quantity}
-                        </p>
-                      </div>
-                      <p className="text-sm font-bold text-slate-900 tabular-nums shrink-0">
-                        {formatINR(item.price * item.quantity)}
-                      </p>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
 
                 {/* Delivery Slot Selector */}
@@ -953,10 +1266,13 @@ export const CheckoutView: React.FC<{
                   </div>
                   <button
                     type="button"
+                    disabled={storefrontsLoaded && Boolean(selectedAddressCheck && !selectedAddressCheck.canOrder)}
                     onClick={() => setStep(3)}
-                    className="px-6 py-2.5 bg-[#15803D] hover:bg-[#166534] text-white text-sm font-bold rounded-lg cursor-pointer"
+                    className="px-6 py-2.5 bg-[#15803D] hover:bg-[#166534] disabled:bg-slate-200 disabled:text-slate-500 text-white text-sm font-bold rounded-lg cursor-pointer disabled:cursor-not-allowed"
                   >
-                    Continue to Payment
+                    {storefrontsLoaded && selectedAddressCheck && !selectedAddressCheck.canOrder
+                      ? 'No Service at Selected Pincode'
+                      : 'Continue to Payment'}
                   </button>
                 </div>
               </div>
@@ -973,170 +1289,103 @@ export const CheckoutView: React.FC<{
             </div>
 
             {step === 3 && (
-              <div className="p-6 space-y-5">
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+              <div className="p-6 space-y-4">
+                <div className="space-y-3">
+                  <button
+                    type="button"
+                    onClick={() => setPaymentMethod('COD')}
+                    className={`w-full p-4 rounded-xl border text-left flex items-center justify-between gap-3 cursor-pointer transition-colors ${
+                      paymentMethod === 'COD'
+                        ? 'border-[#FC8019] bg-orange-50/70 ring-1 ring-[#FC8019]'
+                        : 'border-slate-200 hover:border-slate-300 bg-white'
+                    }`}
+                  >
+                    <div className="flex items-center gap-3">
+                      <div className="w-10 h-10 rounded-lg bg-white border border-orange-200 flex items-center justify-center text-[#FC8019] shrink-0">
+                        <Wallet className="w-5 h-5" />
+                      </div>
+                      <div>
+                        <p className="text-sm font-bold text-slate-900">Cash on Delivery</p>
+                        <p className="text-xs text-slate-600 mt-0.5">
+                          Pay via cash or UPI at your doorstep upon delivery to{' '}
+                          <strong>{selectedAddress?.pincode || deliveryLocation.pincode}</strong>.
+                        </p>
+                      </div>
+                    </div>
+                    {paymentMethod === 'COD' && <Check className="w-4 h-4 text-[#FC8019] shrink-0" />}
+                  </button>
+
                   {(
                     [
-                      { id: 'UPI', label: 'UPI / QR', icon: Smartphone },
-                      { id: 'Card', label: 'Credit / Debit Card', icon: CreditCard },
-                      { id: 'NetBanking', label: 'Net Banking', icon: Building2 },
-                      { id: 'COD', label: 'Cash on Delivery', icon: Wallet },
+                      {
+                        id: 'UPI' as PaymentMethod,
+                        label: 'UPI Instant Pay (GPay, PhonePe, Paytm)',
+                        sub: 'Verified online checkout via Razorpay UPI intent & QR',
+                        icon: Smartphone,
+                      },
+                      {
+                        id: 'Card' as PaymentMethod,
+                        label: 'Credit / Debit Card',
+                        sub: 'Visa, Mastercard, RuPay with server-verified signature',
+                        icon: CreditCard,
+                      },
+                      {
+                        id: 'NetBanking' as PaymentMethod,
+                        label: 'NetBanking',
+                        sub: 'All major Indian banks via Razorpay',
+                        icon: ShieldCheck,
+                      },
                     ] as const
                   ).map((opt) => {
                     const Icon = opt.icon;
-                    const active = paymentMethod === opt.id;
+                    const selected = paymentMethod === opt.id;
                     return (
                       <button
                         key={opt.id}
                         type="button"
+                        disabled={!razorpayEnabled}
                         onClick={() => setPaymentMethod(opt.id)}
-                        className={`p-3 rounded-xl border text-left transition-colors cursor-pointer ${
-                          active
-                            ? 'border-[#FC8019] bg-orange-50/70 text-[#FC8019]'
-                            : 'border-slate-200 hover:border-slate-300 text-slate-700'
+                        className={`w-full p-4 rounded-xl border text-left flex items-center justify-between gap-3 transition-colors ${
+                          !razorpayEnabled
+                            ? 'border-slate-200 bg-slate-50 opacity-65 cursor-not-allowed'
+                            : selected
+                              ? 'border-[#FC8019] bg-orange-50/70 ring-1 ring-[#FC8019] cursor-pointer'
+                              : 'border-slate-200 hover:border-slate-300 bg-white cursor-pointer'
                         }`}
                       >
-                        <Icon className="w-4 h-4 mb-1.5" />
-                        <p className="text-xs font-bold">{opt.label}</p>
+                        <div className="flex items-center gap-3">
+                          <div className="w-10 h-10 rounded-lg bg-white border border-slate-200 flex items-center justify-center text-slate-700 shrink-0">
+                            <Icon className="w-5 h-5" />
+                          </div>
+                          <div>
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <p className="text-sm font-bold text-slate-900">{opt.label}</p>
+                              {!razorpayEnabled && razorpayConfigLoaded && (
+                                <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-slate-200 text-slate-700">
+                                  Needs Razorpay Keys
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-xs text-slate-600 mt-0.5">{opt.sub}</p>
+                          </div>
+                        </div>
+                        {selected && razorpayEnabled && (
+                          <Check className="w-4 h-4 text-[#FC8019] shrink-0" />
+                        )}
                       </button>
                     );
                   })}
                 </div>
 
-                {paymentMethod === 'UPI' && (
-                  <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-4">
-                    <div className="flex gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setUpiMode('id')}
-                        className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
-                          upiMode === 'id' ? 'bg-[#FC8019] text-white' : 'bg-white text-slate-700 border border-slate-200'
-                        }`}
-                      >
-                        Enter UPI ID
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setUpiMode('qr')}
-                        className={`px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ${
-                          upiMode === 'qr' ? 'bg-[#FC8019] text-white' : 'bg-white text-slate-700 border border-slate-200'
-                        }`}
-                      >
-                        <QrCode className="w-3.5 h-3.5" />
-                        Scan UPI QR
-                      </button>
-                    </div>
-                    {upiMode === 'id' ? (
-                      <div>
-                        <label className="block text-xs font-semibold text-slate-700 mb-1">Your UPI ID</label>
-                        <input
-                          type="text"
-                          value={upiId}
-                          onChange={(e) => setUpiId(e.target.value)}
-                          placeholder="yourname@okhdfcbank"
-                          className="w-full sm:w-80 h-10 px-3 bg-white border border-slate-300 rounded-lg text-sm font-mono focus:outline-none focus:ring-2 focus:ring-[#FC8019]"
-                        />
-                      </div>
-                    ) : (
-                      <div className="flex items-center gap-4">
-                        <div className="w-28 h-28 bg-white border border-slate-300 rounded-xl p-2 flex items-center justify-center">
-                          <svg viewBox="0 0 100 100" className="w-full h-full text-slate-900">
-                            <rect x="6" y="6" width="28" height="28" fill="none" stroke="currentColor" strokeWidth="6" />
-                            <rect x="14" y="14" width="12" height="12" fill="currentColor" />
-                            <rect x="66" y="6" width="28" height="28" fill="none" stroke="currentColor" strokeWidth="6" />
-                            <rect x="74" y="14" width="12" height="12" fill="currentColor" />
-                            <rect x="6" y="66" width="28" height="28" fill="none" stroke="currentColor" strokeWidth="6" />
-                            <rect x="14" y="74" width="12" height="12" fill="currentColor" />
-                            <rect x="44" y="14" width="10" height="10" fill="currentColor" />
-                            <rect x="44" y="44" width="12" height="12" fill="currentColor" />
-                            <rect x="64" y="46" width="10" height="10" fill="currentColor" />
-                            <rect x="80" y="62" width="12" height="12" fill="currentColor" />
-                            <rect x="52" y="70" width="14" height="14" fill="currentColor" />
-                            <rect x="74" y="82" width="16" height="10" fill="currentColor" />
-                          </svg>
-                        </div>
-                        <div className="text-xs text-slate-600 space-y-1">
-                          <p className="font-bold text-slate-900">NCE CART Merchant UPI</p>
-                          <p>Payable: <strong className="font-mono">{formatINR(pricing.finalAmount)}</strong></p>
-                          <p>Scan with GPay, PhonePe, Paytm, or BHIM and click Confirm Order below.</p>
-                        </div>
-                      </div>
-                    )}
-                  </div>
+                {!razorpayEnabled && razorpayConfigLoaded && (
+                  <p className="text-xs text-slate-500 bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5">
+                    To activate live UPI, Card & NetBanking checkout, add{' '}
+                    <code className="font-mono text-slate-700">RAZORPAY_KEY_ID</code> and{' '}
+                    <code className="font-mono text-slate-700">RAZORPAY_KEY_SECRET</code> in your AI Studio Secrets panel. Cash on Delivery is active now.
+                  </p>
                 )}
 
-                {paymentMethod === 'Card' && (
-                  <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div className="sm:col-span-2">
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">Card Number</label>
-                      <input
-                        type="text"
-                        maxLength={19}
-                        value={cardNumber}
-                        onChange={(e) => setCardNumber(e.target.value)}
-                        placeholder="4532 •••• •••• 8910"
-                        className="w-full h-10 px-3 bg-white border border-slate-300 rounded-lg font-mono text-sm"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">Expiry (MM/YY)</label>
-                      <input
-                        type="text"
-                        maxLength={5}
-                        value={cardExpiry}
-                        onChange={(e) => setCardExpiry(e.target.value)}
-                        placeholder="08/29"
-                        className="w-full h-10 px-3 bg-white border border-slate-300 rounded-lg font-mono text-sm"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">CVV</label>
-                      <input
-                        type="password"
-                        maxLength={4}
-                        value={cardCvv}
-                        onChange={(e) => setCardCvv(e.target.value.replace(/\D/g, ''))}
-                        placeholder="123"
-                        className="w-full h-10 px-3 bg-white border border-slate-300 rounded-lg font-mono text-sm"
-                      />
-                    </div>
-                    <div className="sm:col-span-2">
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">Name on Card</label>
-                      <input
-                        type="text"
-                        value={cardName}
-                        onChange={(e) => setCardName(e.target.value)}
-                        placeholder="Aishwarya Yadav"
-                        className="w-full h-10 px-3 bg-white border border-slate-300 rounded-lg text-sm"
-                      />
-                    </div>
-                  </div>
-                )}
-
-                {paymentMethod === 'NetBanking' && (
-                  <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-2">
-                    <label className="block text-xs font-semibold text-slate-700">Select Your Bank</label>
-                    <select
-                      value={selectedBank}
-                      onChange={(e) => setSelectedBank(e.target.value)}
-                      className="w-full sm:w-72 h-10 px-3 bg-white border border-slate-300 rounded-lg text-sm"
-                    >
-                      <option>HDFC Bank</option>
-                      <option>ICICI Bank</option>
-                      <option>State Bank of India</option>
-                      <option>Axis Bank</option>
-                      <option>Kotak Mahindra Bank</option>
-                    </select>
-                  </div>
-                )}
-
-                {paymentMethod === 'COD' && (
-                  <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 text-xs text-amber-900">
-                    Pay via cash or UPI at your doorstep upon delivery to <strong>{selectedAddress?.pincode || deliveryLocation.pincode}</strong>. No extra COD handling fee.
-                  </div>
-                )}
-
-                <div className="flex items-center gap-3">
+                <div className="flex items-center gap-3 pt-1">
                   <button
                     type="button"
                     onClick={goBack}
@@ -1147,13 +1396,22 @@ export const CheckoutView: React.FC<{
                   </button>
                   <button
                     type="button"
-                    disabled={placingOrder}
+                    disabled={placingOrder || (storefrontsLoaded && Boolean(selectedAddressCheck && !selectedAddressCheck.canOrder))}
                     onClick={handlePlaceOrder}
-                    className="flex-1 h-12 bg-[#15803D] hover:bg-[#166534] disabled:opacity-60 text-white font-bold text-sm rounded-xl transition-colors cursor-pointer"
+                    className="flex-1 h-12 bg-[#15803D] hover:bg-[#166534] disabled:opacity-60 text-white font-bold text-sm rounded-xl transition-colors cursor-pointer inline-flex items-center justify-center gap-2 disabled:cursor-not-allowed"
                   >
-                    {placingOrder
-                      ? 'Confirming Order...'
-                      : `Confirm & Place Order · ${formatINR(pricing.finalAmount)}`}
+                    {placingOrder ? (
+                      <>
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                        {paymentMethod === 'COD' ? 'Confirming Order...' : 'Processing Payment...'}
+                      </>
+                    ) : storefrontsLoaded && selectedAddressCheck && !selectedAddressCheck.canOrder ? (
+                      `No Service at ${selectedAddress?.pincode || deliveryLocation.pincode}`
+                    ) : paymentMethod === 'COD' ? (
+                      `Confirm Cash on Delivery · ${formatINR(pricing.finalAmount)}`
+                    ) : (
+                      `Pay ${formatINR(pricing.finalAmount)} via ${paymentMethod}`
+                    )}
                   </button>
                 </div>
               </div>
@@ -1161,11 +1419,62 @@ export const CheckoutView: React.FC<{
           </section>
         </div>
 
-        {/* Right: Persistent Price Summary */}
+        {/* Right: Persistent Price Summary & Quick Portion Selector */}
         <aside className="lg:col-span-4 lg:sticky lg:top-28 bg-white border border-slate-200 rounded-2xl p-6 space-y-4">
           <h2 className="font-display text-lg font-bold text-slate-900 border-b border-slate-100 pb-3">
             Order Totals
           </h2>
+
+          <div className="space-y-3 border-b border-slate-100 pb-3 max-h-80 overflow-y-auto pr-1">
+            {cartItems.map((item) => {
+              const prod = productMap.get(item.productId);
+              const multiVariants =
+                prod?.variants && prod.variants.length > 1 ? prod.variants : null;
+              return (
+                <div key={item.id} className="space-y-1.5 text-xs">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="font-semibold text-slate-900 line-clamp-1">{item.title}</p>
+                      <p className="text-slate-500">
+                        Qty {item.quantity}
+                        {item.variantLabel ? ` · ${item.variantLabel}` : ''}
+                      </p>
+                    </div>
+                    <span className="font-bold text-slate-900 tabular-nums shrink-0">
+                      {formatINR(item.price * item.quantity)}
+                    </span>
+                  </div>
+                  {multiVariants && prod && (
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      {multiVariants.map((v) => {
+                        const vLabel = [v.colorName, v.optionLabel].filter(Boolean).join(' · ');
+                        const vPrice = Math.max(1, prod.price + (v.priceDelta || 0));
+                        const isSelected =
+                          item.variantLabel === vLabel ||
+                          (!item.variantLabel && multiVariants[0].id === v.id);
+                        return (
+                          <button
+                            key={v.id}
+                            type="button"
+                            disabled={v.stock <= 0}
+                            onClick={() => void updateCartItemVariant(item.id, prod, v)}
+                            className={`px-2 py-0.5 rounded-md border text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap tabular-nums disabled:opacity-40 ${
+                              isSelected
+                                ? 'border-[#FC8019] bg-orange-50 text-[#FC8019]'
+                                : 'border-slate-200 bg-slate-50 text-slate-600 hover:border-slate-300'
+                            }`}
+                          >
+                            {v.optionLabel.replace(' Plate', '')} · {formatINR(vPrice)}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
           <dl className="space-y-3 text-sm tabular-nums">
             <div className="flex justify-between text-slate-600">
               <dt>Items ({cartItems.reduce((s, i) => s + i.quantity, 0)})</dt>

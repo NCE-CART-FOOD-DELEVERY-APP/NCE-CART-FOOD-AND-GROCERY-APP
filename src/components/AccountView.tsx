@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowLeft, CheckCircle2, Loader2, LocateFixed, MapPin, Plus, Sparkles, Trash2, User as UserIcon } from 'lucide-react';
+import { ArrowLeft, Bike, CheckCircle2, Loader2, LocateFixed, MapPin, Plus, Sparkles, Store, Trash2, User as UserIcon } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
 import { deleteAddress, saveAddress, updateUserProfile } from '../services/marketplaceService';
 import type { AddressType, DietaryPreference, GenderType } from '../types';
@@ -10,8 +10,13 @@ export const AccountView: React.FC = () => {
   const {
     user,
     userProfile,
+    myShop,
+    shopOpenOrders,
+    myRider,
+    riderAvailableOrders,
     addresses,
     setDeliveryPincode,
+    navigateTo,
     goBack,
     setShowAuthModal,
     setShowCompleteProfileModal,
@@ -227,6 +232,62 @@ export const AccountView: React.FC = () => {
           </button>
         </div>
       )}
+
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="bg-orange-50/75 border border-orange-200 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <div className="w-10 h-10 rounded-xl bg-orange-100 text-[#FC8019] flex items-center justify-center shrink-0">
+              <Store className="w-5 h-5" />
+            </div>
+            <div className="space-y-0.5">
+              <p className="text-sm font-bold text-slate-900">
+                {myShop
+                  ? `Shop Partner: ${myShop.shopName} (${myShop.status})`
+                  : 'Own a Restaurant or Shop?'}
+              </p>
+              <p className="text-xs text-slate-600">
+                {myShop
+                  ? `${myShop.shopType} · ${myShop.isOpen ? 'Open for live order broadcasts' : 'Currently paused'}${myShop.isOpen && myShop.status === 'Active' && shopOpenOrders.length > 0 ? ` · ${shopOpenOrders.length} incoming alerts` : ''}`
+                  : 'Register your restaurant or grocery shop to manage menu items and fulfill live orders.'}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => navigateTo('shop')}
+            className="px-4 py-2.5 bg-[#FC8019] hover:bg-[#E86F0C] text-white text-xs font-bold rounded-xl shrink-0 cursor-pointer"
+          >
+            {myShop ? 'Open Shop Dashboard' : 'Register Your Shop'}
+          </button>
+        </div>
+
+        <div className="bg-emerald-50/70 border border-emerald-200 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <div className="w-10 h-10 rounded-xl bg-emerald-100 text-[#15803D] flex items-center justify-center shrink-0">
+              <Bike className="w-5 h-5" />
+            </div>
+            <div className="space-y-0.5">
+              <p className="text-sm font-bold text-slate-900">
+                {myRider
+                  ? `Rider Partner: ${myRider.fullName} (${myRider.status})`
+                  : 'Deliver With NCE CART?'}
+              </p>
+              <p className="text-xs text-slate-600">
+                {myRider
+                  ? `${myRider.vehicleType} · ${myRider.isOnline ? 'On Duty' : 'Off Duty'}${myRider.status === 'Active' && riderAvailableOrders.length > 0 ? ` · ${riderAvailableOrders.length} pickups nearby` : ''}`
+                  : 'Claim nearby ready pickups, stream live GPS tracking, and complete doorstep PIN deliveries.'}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => navigateTo('rider')}
+            className="px-4 py-2.5 bg-[#15803D] hover:bg-[#166534] text-white text-xs font-bold rounded-xl shrink-0 cursor-pointer"
+          >
+            {myRider ? 'Open Rider Portal' : 'Join as Rider'}
+          </button>
+        </div>
+      </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
         {/* Profile Form */}

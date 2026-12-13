@@ -9,9 +9,11 @@ import {
   Tag,
   Trash2,
 } from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
 import { useStore } from '../context/StoreContext';
 import { formatINR } from '../utils/format';
 import { ProductImage } from './ProductImage';
+import { ServiceWaitlistCard } from './ServiceWaitlistCard';
 
 export interface CartPricingSummary {
   totalMrp: number;
@@ -66,14 +68,21 @@ export const CartView: React.FC<{
   setAppliedCoupon: (code: string) => void;
 }> = ({ appliedCoupon, setAppliedCoupon }) => {
   const {
+    products,
     cartItems,
     savedForLaterItems,
     updateCartQty,
+    updateCartItemVariant,
     moveCartSavedStatus,
     deleteFromCart,
     navigateTo,
     goBack,
     notify,
+    deliveryLocation,
+    storefrontsLoaded,
+    isCurrentLocationServiceable,
+    closedStorefrontsAtLocation,
+    isProductAvailableAtLocation,
   } = useStore();
 
   const [couponInput, setCouponInput] = useState(appliedCoupon);
@@ -81,6 +90,16 @@ export const CartView: React.FC<{
     () => calculateCartPricing(cartItems, appliedCoupon),
     [cartItems, appliedCoupon]
   );
+  const productMap = useMemo(() => new Map(products.map((p) => [p.id, p])), [products]);
+  const unavailableCartItems = useMemo(() => {
+    if (!storefrontsLoaded) return [];
+    return cartItems.filter((item) => {
+      const prod = productMap.get(item.productId);
+      return prod ? !isProductAvailableAtLocation(prod, deliveryLocation.pincode) : !isCurrentLocationServiceable;
+    });
+  }, [cartItems, productMap, storefrontsLoaded, isProductAvailableAtLocation, deliveryLocation.pincode, isCurrentLocationServiceable]);
+  const cartCheckoutBlocked =
+    storefrontsLoaded && (!isCurrentLocationServiceable || unavailableCartItems.length > 0);
 
   const handleApplyCoupon = (e: React.FormEvent) => {
     e.preventDefault();
@@ -112,7 +131,7 @@ export const CartView: React.FC<{
   };
 
   return (
-    <main className="max-w-[1440px] mx-auto px-4 lg:px-8 py-8 pb-24 lg:pb-12 space-y-10">
+    <main className="max-w-[1440px] mx-auto px-3 sm:px-4 lg:px-8 py-5 sm:py-8 pb-24 lg:pb-12 space-y-6 sm:space-y-10">
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div className="flex items-start gap-3">
           <button
@@ -141,6 +160,15 @@ export const CartView: React.FC<{
         </button>
       </div>
 
+      {cartCheckoutBlocked && (
+        <ServiceWaitlistCard
+          pincode={deliveryLocation.pincode}
+          city={deliveryLocation.city}
+          closedShopNames={closedStorefrontsAtLocation.map((s) => s.shopName)}
+          compact
+        />
+      )}
+
       {cartItems.length === 0 ? (
         <div className="bg-white border border-zinc-200 rounded-2xl p-12 text-center">
           <ShoppingBag className="w-12 h-12 text-zinc-300 mx-auto mb-3" />
@@ -160,15 +188,25 @@ export const CartView: React.FC<{
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
           {/* Left: Cart Line Items */}
           <div className="lg:col-span-8 space-y-4">
-            {cartItems.map((item) => (
-              <div
-                key={item.id}
-                className="bg-white border border-zinc-200/90 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row gap-4 sm:gap-5"
-              >
+            <AnimatePresence mode="popLayout">
+              {cartItems.map((item) => {
+                const prod = productMap.get(item.productId);
+                const multiVariants =
+                  prod?.variants && prod.variants.length > 1 ? prod.variants : null;
+                return (
+                <motion.div
+                  key={item.id}
+                  layout
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, x: -24, scale: 0.96 }}
+                  transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+                  className="bg-white border border-zinc-200/90 rounded-2xl p-3.5 sm:p-5 flex flex-row gap-3 sm:gap-5"
+                >
                 <button
                   type="button"
                   onClick={() => navigateTo('product', { productId: item.productId })}
-                  className="w-28 h-24 rounded-xl bg-zinc-100 overflow-hidden shrink-0 cursor-pointer"
+                  className="w-20 h-20 sm:w-28 sm:h-24 rounded-xl bg-zinc-100 overflow-hidden shrink-0 cursor-pointer"
                 >
                   <ProductImage
                     src={item.image}
@@ -192,6 +230,36 @@ export const CartView: React.FC<{
                       >
                         {item.title}
                       </button>
+                      {multiVariants && prod && (
+                        <div
+                          className="mt-2 flex items-center gap-1.5 flex-wrap"
+                          role="group"
+                          aria-label={`Choose portion for ${item.title}`}
+                        >
+                          {multiVariants.map((v) => {
+                            const vLabel = [v.colorName, v.optionLabel].filter(Boolean).join(' · ');
+                            const vPrice = Math.max(1, prod.price + (v.priceDelta || 0));
+                            const isSelected =
+                              item.variantLabel === vLabel ||
+                              (!item.variantLabel && multiVariants[0].id === v.id);
+                            return (
+                              <button
+                                key={v.id}
+                                type="button"
+                                disabled={v.stock <= 0}
+                                onClick={() => void updateCartItemVariant(item.id, prod, v)}
+                                className={`px-2.5 py-1 rounded-lg border text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap tabular-nums disabled:opacity-40 ${
+                                  isSelected
+                                    ? 'border-[#FC8019] bg-orange-50 text-[#FC8019] ring-1 ring-[#FC8019]'
+                                    : 'border-zinc-200 bg-zinc-50 text-zinc-700 hover:border-zinc-300'
+                                }`}
+                              >
+                                {v.optionLabel} · {formatINR(vPrice)}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
                     </div>
                     <div className="text-right tabular-nums shrink-0">
                       <p className="text-base font-extrabold text-zinc-900">
@@ -207,27 +275,35 @@ export const CartView: React.FC<{
 
                   <div className="flex items-center justify-between flex-wrap gap-3 pt-1">
                     <div className="inline-flex items-center bg-[#15803D] text-white rounded-xl h-9 shadow-2xs">
-                      <button
+                      <motion.button
                         type="button"
+                        whileTap={{ scale: 0.85 }}
                         aria-label="Decrease quantity"
                         disabled={item.quantity <= 1}
                         onClick={() => updateCartQty(item.id, item.quantity - 1)}
                         className="w-8 h-9 flex items-center justify-center hover:bg-black/15 rounded-l-xl disabled:opacity-40 cursor-pointer"
                       >
                         <Minus className="w-3.5 h-3.5" />
-                      </button>
-                      <span className="w-8 text-center text-xs font-mono font-bold tabular-nums">
+                      </motion.button>
+                      <motion.span
+                        key={item.quantity}
+                        initial={{ scale: 0.7, opacity: 0.5 }}
+                        animate={{ scale: 1, opacity: 1 }}
+                        transition={{ type: 'spring', stiffness: 520, damping: 24 }}
+                        className="w-8 text-center text-xs font-mono font-bold tabular-nums"
+                      >
                         {item.quantity}
-                      </span>
-                      <button
+                      </motion.span>
+                      <motion.button
                         type="button"
+                        whileTap={{ scale: 0.85 }}
                         aria-label="Increase quantity"
                         disabled={item.quantity >= 10}
                         onClick={() => updateCartQty(item.id, item.quantity + 1)}
                         className="w-8 h-9 flex items-center justify-center hover:bg-black/15 rounded-r-xl disabled:opacity-40 cursor-pointer"
                       >
                         <Plus className="w-3.5 h-3.5" />
-                      </button>
+                      </motion.button>
                     </div>
 
                     <div className="flex items-center gap-4 text-xs font-semibold">
@@ -250,8 +326,10 @@ export const CartView: React.FC<{
                     </div>
                   </div>
                 </div>
-              </div>
-            ))}
+                </motion.div>
+                );
+              })}
+            </AnimatePresence>
           </div>
 
           {/* Right: Swiggy/Zomato Coupons & Bill Details */}
@@ -268,11 +346,11 @@ export const CartView: React.FC<{
                   value={couponInput}
                   onChange={(e) => setCouponInput(e.target.value.toUpperCase())}
                   placeholder="NCE10, FRESH50, FREESHIP"
-                  className="flex-1 h-10 px-3 border border-zinc-300 rounded-xl font-mono text-xs uppercase focus:outline-none focus:ring-2 focus:ring-[#FC8019]"
+                  className="flex-1 min-w-0 h-10 px-3 border border-zinc-300 rounded-xl font-mono text-xs uppercase focus:outline-none focus:ring-2 focus:ring-[#FC8019]"
                 />
                 <button
                   type="submit"
-                  className="h-10 px-4 bg-[#FC8019] hover:bg-[#E86F0C] text-white text-xs font-bold rounded-xl cursor-pointer"
+                  className="h-10 px-4 bg-[#FC8019] hover:bg-[#E86F0C] text-white text-xs font-bold rounded-xl cursor-pointer shrink-0"
                 >
                   Apply
                 </button>
@@ -346,14 +424,18 @@ export const CartView: React.FC<{
                 </div>
               )}
 
-              <button
+              <motion.button
                 type="button"
+                whileTap={{ scale: 0.97 }}
+                disabled={cartCheckoutBlocked}
                 onClick={() => navigateTo('checkout')}
-                className="w-full h-12 bg-[#15803D] hover:bg-[#166534] text-white font-bold text-sm rounded-xl flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                className="w-full h-12 bg-[#15803D] hover:bg-[#166534] disabled:bg-zinc-200 disabled:text-zinc-500 text-white font-bold text-sm rounded-xl flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:cursor-not-allowed"
               >
-                Proceed to Checkout
+                {cartCheckoutBlocked
+                  ? `No Service at ${deliveryLocation.pincode}`
+                  : 'Proceed to Checkout'}
                 <ArrowRight className="w-4 h-4" />
-              </button>
+              </motion.button>
             </div>
           </aside>
         </div>
@@ -415,10 +497,13 @@ export const CartView: React.FC<{
           </div>
           <button
             type="button"
+            disabled={cartCheckoutBlocked}
             onClick={() => navigateTo('checkout')}
-            className="px-5 py-2.5 bg-[#15803D] text-white text-xs font-bold rounded-xl"
+            className="px-5 py-2.5 bg-[#15803D] disabled:bg-zinc-200 disabled:text-zinc-500 text-white text-xs font-bold rounded-xl"
           >
-            Checkout ({cartItems.reduce((s, i) => s + i.quantity, 0)})
+            {cartCheckoutBlocked
+              ? `No Service (${deliveryLocation.pincode})`
+              : `Checkout (${cartItems.reduce((s, i) => s + i.quantity, 0)})`}
           </button>
         </div>
       )}

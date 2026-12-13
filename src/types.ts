@@ -85,6 +85,8 @@ export interface Product {
   variants?: ProductVariant[];
   isDealOfDay?: boolean;
   isBestSeller?: boolean;
+  shopId?: string;
+  shopName?: string;
   createdAt?: unknown;
   updatedAt?: unknown;
 }
@@ -188,6 +190,13 @@ export interface OrderStatusStep {
   note: string;
 }
 
+export interface OrderFeedback {
+  foodRating: number;
+  deliveryRating: number;
+  comment?: string;
+  submittedAt: unknown;
+}
+
 export interface Order {
   id: string;
   userId: string;
@@ -205,8 +214,40 @@ export interface Order {
   status: OrderStatus;
   estimatedDelivery: string;
   statusHistory: OrderStatusStep[];
+  feedback?: OrderFeedback;
+  cancellationNote?: string;
+  deliveryCode?: string;
+  deliveryCodeGeneratedAt?: string;
+  deliveryCodeVerified?: boolean;
+  acceptedByShopId?: string;
+  acceptedByShopName?: string;
+  acceptedByShopPhone?: string;
+  acceptedAt?: string;
+  razorpayOrderId?: string;
+  razorpayPaymentId?: string;
+  assignedRiderId?: string;
+  assignedRiderName?: string;
+  assignedRiderPhone?: string;
+  riderLocation?: RiderLocation;
   createdAt?: unknown;
   updatedAt?: unknown;
+}
+
+export interface RiderLocation {
+  lat: number;
+  lng: number;
+  updatedAt: string;
+}
+
+export interface DeliveryPinNotification {
+  id: string;
+  orderId: string;
+  deliveryCode: string;
+  generatedAt: string;
+  itemCount: number;
+  finalAmount: number;
+  estimatedDelivery: string;
+  city: string;
 }
 
 export type GenderType = 'Female' | 'Male' | 'Other' | 'Prefer not to say';
@@ -247,7 +288,105 @@ export type AppView =
   | 'checkout'
   | 'orders'
   | 'account'
-  | 'admin';
+  | 'admin'
+  | 'shop'
+  | 'rider';
+
+export type ShopType =
+  | 'Restaurant & Cloud Kitchen'
+  | 'Grocery & Fresh Mart'
+  | 'Bakery & Sweets'
+  | 'Both Restaurant & Grocery';
+
+export type ShopAccountStatus = 'Active' | 'Suspended';
+
+export interface ShopAccount {
+  id: string;
+  ownerUid: string;
+  ownerEmail: string;
+  ownerName: string;
+  shopName: string;
+  shopType: ShopType;
+  phone: string;
+  address: string;
+  city: string;
+  pincode: string;
+  serviceablePincodes?: string[];
+  fssaiOrGst?: string;
+  ownerAadhaarNumber?: string;
+  ownerAadhaarImage?: string;
+  aadhaarVerified?: boolean;
+  isOpen: boolean;
+  status: ShopAccountStatus;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface Storefront {
+  id: string;
+  shopName: string;
+  shopType: ShopType;
+  city: string;
+  pincode: string;
+  serviceablePincodes: string[];
+  isOpen: boolean;
+  status: ShopAccountStatus;
+  updatedAt?: unknown;
+}
+
+export type ServiceWaitlistStatus = 'Pending' | 'Notified';
+
+export interface ServiceWaitlistRequest {
+  id: string;
+  pincode: string;
+  city?: string;
+  email: string;
+  phone?: string;
+  userId?: string;
+  status: ServiceWaitlistStatus;
+  createdAt?: unknown;
+  notifiedAt?: unknown;
+}
+
+export interface PincodeServiceabilityInfo {
+  pincode: string;
+  isValid: boolean;
+  isServiceable: boolean;
+  availableStorefronts: Storefront[];
+  closedStorefronts: Storefront[];
+  city: string;
+  state: string;
+}
+
+export interface PromoBanner {
+  id: string;
+  eyebrow?: string;
+  title: string;
+  subtitle: string;
+  ctaLabel: string;
+  targetCategory: CategoryName | 'All';
+  dealsOnly: boolean;
+  promoCode?: string;
+  image: string;
+  isActive: boolean;
+  sortOrder: number;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface DealNotification {
+  id: string;
+  badge?: string;
+  title: string;
+  message: string;
+  promoCode?: string;
+  ctaLabel: string;
+  targetCategory: CategoryName | 'All';
+  dealsOnly: boolean;
+  isActive: boolean;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
 
 export type SortOption =
   | 'relevance'
@@ -255,3 +394,26 @@ export type SortOption =
   | 'price_desc'
   | 'rating_desc'
   | 'newest';
+
+export type RiderVehicleType = 'Bike' | 'Scooter' | 'Cycle' | 'EV Scooter';
+export type RiderAccountStatus = 'Active' | 'Suspended';
+
+export interface RiderAccount {
+  id: string;
+  uid: string;
+  email: string;
+  fullName: string;
+  phone: string;
+  vehicleType: RiderVehicleType;
+  vehicleNumber?: string;
+  city: string;
+  pincode: string;
+  isOnline: boolean;
+  status: RiderAccountStatus;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export type LegalTab = 'privacy' | 'terms' | 'refund';
+
+export const APP_SUPPORT_EMAIL = 'rajeshmukhiya989@gmail.com';

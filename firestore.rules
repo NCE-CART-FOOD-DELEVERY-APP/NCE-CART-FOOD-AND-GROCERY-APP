@@ -43,6 +43,18 @@ service cloud.firestore {
       );
     }
 
+    function isActiveShop() {
+      return isVerifiedUser()
+        && exists(/databases/$(database)/documents/shops/$(request.auth.uid))
+        && get(/databases/$(database)/documents/shops/$(request.auth.uid)).data.status == 'Active';
+    }
+
+    function isActiveRider() {
+      return isVerifiedUser()
+        && exists(/databases/$(database)/documents/riders/$(request.auth.uid))
+        && get(/databases/$(database)/documents/riders/$(request.auth.uid)).data.status == 'Active';
+    }
+
     function isNonEmptyString(val, minLen, maxLen) {
       return val is string && val.size() >= minLen && val.size() <= maxLen;
     }
@@ -57,6 +69,10 @@ service cloud.firestore {
 
     function isValidPhone(val) {
       return val is string && val.size() == 10 && val.matches('^[6-9][0-9]{9}$');
+    }
+
+    function isValidAadhaar(val) {
+      return val is string && val.size() == 12 && val.matches('^[2-9][0-9]{11}$');
     }
 
     // --- Validation Blueprints ---
@@ -107,7 +123,7 @@ service cloud.firestore {
         && isValidId(data.productId)
         && isNonEmptyString(data.title, 1, 180)
         && isNonEmptyString(data.brand, 1, 80)
-        && isNonEmptyString(data.image, 1, 500)
+        && isNonEmptyString(data.image, 1, 150000)
         && (!('variantLabel' in data) || (data.variantLabel is string && data.variantLabel.size() <= 100))
         && data.price is number && data.price > 0 && data.price <= 10000000
         && data.mrp is number && data.mrp >= data.price && data.mrp <= 10000000
@@ -124,7 +140,7 @@ service cloud.firestore {
         && isNonEmptyString(data.title, 1, 180)
         && isNonEmptyString(data.brand, 1, 80)
         && isNonEmptyString(data.category, 1, 60)
-        && isNonEmptyString(data.image, 1, 500)
+        && isNonEmptyString(data.image, 1, 150000)
         && data.price is number && data.price > 0
         && data.mrp is number && data.mrp >= data.price
         && (!('rating' in data) || (data.rating is number && data.rating >= 0 && data.rating <= 5))
@@ -133,7 +149,7 @@ service cloud.firestore {
 
     function isValidProduct(data, productId) {
       return data.keys().hasAll(['id', 'title', 'brand', 'category', 'description', 'images', 'mrp', 'price', 'stock', 'rating', 'reviewCount', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['id', 'title', 'brand', 'category', 'dietary', 'unitLabel', 'deliveryMinutes', 'description', 'highlights', 'specs', 'images', 'mrp', 'price', 'stock', 'rating', 'reviewCount', 'variants', 'isDealOfDay', 'isBestSeller', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'title', 'brand', 'category', 'dietary', 'unitLabel', 'deliveryMinutes', 'description', 'highlights', 'specs', 'images', 'mrp', 'price', 'stock', 'rating', 'reviewCount', 'variants', 'isDealOfDay', 'isBestSeller', 'shopId', 'shopName', 'createdAt', 'updatedAt'])
         && isValidId(data.id) && data.id == productId
         && isNonEmptyString(data.title, 3, 180)
         && isNonEmptyString(data.brand, 1, 80)
@@ -142,8 +158,8 @@ service cloud.firestore {
         && (!('unitLabel' in data) || (data.unitLabel is string && data.unitLabel.size() <= 40))
         && (!('deliveryMinutes' in data) || (data.deliveryMinutes is int && data.deliveryMinutes >= 5 && data.deliveryMinutes <= 1440))
         && isNonEmptyString(data.description, 10, 2000)
-        && data.images is list && data.images.size() >= 1 && data.images.size() <= 6 && data.images[0] is string
-        && (!('highlights' in data) || (data.highlights is list && data.highlights.size() <= 8 && (data.highlights.size() == 0 || data.highlights[0] is string)))
+        && data.images is list && data.images.size() >= 1 && data.images.size() <= 6 && isNonEmptyString(data.images[0], 1, 150000)
+        && (!('highlights' in data) || (data.highlights is list && data.highlights.size() <= 8 && (data.highlights.size() == 0 || (data.highlights[0] is string && data.highlights[0].size() <= 300))))
         && (!('specs' in data) || (data.specs is list && data.specs.size() <= 15 && (data.specs.size() == 0 || data.specs[0] is map)))
         && (!('variants' in data) || (data.variants is list && data.variants.size() <= 10 && (data.variants.size() == 0 || data.variants[0] is map)))
         && data.mrp is number && data.mrp > 0 && data.mrp <= 10000000
@@ -153,6 +169,8 @@ service cloud.firestore {
         && data.reviewCount is int && data.reviewCount >= 0
         && (!('isDealOfDay' in data) || data.isDealOfDay is bool)
         && (!('isBestSeller' in data) || data.isBestSeller is bool)
+        && (!('shopId' in data) || isValidId(data.shopId))
+        && (!('shopName' in data) || isNonEmptyString(data.shopName, 2, 120))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -175,20 +193,39 @@ service cloud.firestore {
       return addr is map
         && addr.keys().hasAll(['fullName', 'phone', 'pincode', 'street', 'city', 'state', 'addressType'])
         && addr.keys().hasOnly(['fullName', 'phone', 'pincode', 'street', 'landmark', 'city', 'state', 'addressType', 'deliveryInstructions'])
-        && isNonEmptyString(addr.fullName, 2, 100)
-        && isValidPhone(addr.phone)
-        && isValidPincode(addr.pincode)
-        && isNonEmptyString(addr.street, 5, 250)
-        && (!('landmark' in addr) || (addr.landmark is string && addr.landmark.size() <= 120))
-        && isNonEmptyString(addr.city, 2, 80)
-        && isNonEmptyString(addr.state, 2, 80)
+        && isNonEmptyString(addr.fullName, 1, 120)
+        && isNonEmptyString(addr.phone, 7, 20)
+        && isNonEmptyString(addr.pincode, 5, 10)
+        && isNonEmptyString(addr.street, 2, 300)
+        && (!('landmark' in addr) || addr.landmark == null || (addr.landmark is string && addr.landmark.size() <= 200))
+        && isNonEmptyString(addr.city, 1, 100)
+        && isNonEmptyString(addr.state, 1, 100)
         && addr.addressType in ['Home', 'Work', 'Other']
-        && (!('deliveryInstructions' in addr) || (addr.deliveryInstructions is string && addr.deliveryInstructions.size() <= 200));
+        && (!('deliveryInstructions' in addr) || addr.deliveryInstructions == null || (addr.deliveryInstructions is string && addr.deliveryInstructions.size() <= 300));
+    }
+
+    function isValidOrderFeedback(fb) {
+      return fb is map
+        && fb.keys().hasAll(['foodRating', 'deliveryRating', 'submittedAt'])
+        && fb.keys().hasOnly(['foodRating', 'deliveryRating', 'comment', 'submittedAt'])
+        && fb.foodRating is int && fb.foodRating >= 1 && fb.foodRating <= 5
+        && fb.deliveryRating is int && fb.deliveryRating >= 1 && fb.deliveryRating <= 5
+        && (!('comment' in fb) || fb.comment == null || (fb.comment is string && fb.comment.size() <= 1000))
+        && fb.submittedAt is timestamp;
+    }
+
+    function isValidRiderLocation(loc) {
+      return loc is map
+        && loc.keys().hasAll(['lat', 'lng', 'updatedAt'])
+        && loc.keys().hasOnly(['lat', 'lng', 'updatedAt'])
+        && loc.lat is number && loc.lat >= -90 && loc.lat <= 90
+        && loc.lng is number && loc.lng >= -180 && loc.lng <= 180
+        && (loc.updatedAt is timestamp || isNonEmptyString(loc.updatedAt, 5, 60));
     }
 
     function isValidOrder(data, orderId) {
       return data.keys().hasAll(['id', 'userId', 'userEmail', 'items', 'shippingAddress', 'paymentMethod', 'paymentStatus', 'totalMrp', 'productDiscount', 'couponDiscount', 'deliveryCharge', 'finalAmount', 'status', 'estimatedDelivery', 'statusHistory', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['id', 'userId', 'userEmail', 'items', 'shippingAddress', 'paymentMethod', 'paymentStatus', 'couponCode', 'totalMrp', 'productDiscount', 'couponDiscount', 'deliveryCharge', 'finalAmount', 'status', 'estimatedDelivery', 'statusHistory', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'userId', 'userEmail', 'items', 'shippingAddress', 'paymentMethod', 'paymentStatus', 'couponCode', 'totalMrp', 'productDiscount', 'couponDiscount', 'deliveryCharge', 'finalAmount', 'status', 'estimatedDelivery', 'statusHistory', 'feedback', 'cancellationNote', 'deliveryCode', 'deliveryCodeGeneratedAt', 'deliveryCodeVerified', 'acceptedByShopId', 'acceptedByShopName', 'acceptedByShopPhone', 'acceptedAt', 'razorpayOrderId', 'razorpayPaymentId', 'assignedRiderId', 'assignedRiderName', 'assignedRiderPhone', 'riderLocation', 'createdAt', 'updatedAt'])
         && isValidId(data.id) && data.id == orderId
         && isValidId(data.userId)
         && isValidEmail(data.userEmail)
@@ -196,15 +233,103 @@ service cloud.firestore {
         && isValidShippingAddressSnapshot(data.shippingAddress)
         && data.paymentMethod in ['UPI', 'Card', 'NetBanking', 'COD']
         && data.paymentStatus in ['Paid', 'Pending', 'Refunded']
-        && (!('couponCode' in data) || (data.couponCode is string && data.couponCode.size() <= 32))
+        && (!('couponCode' in data) || data.couponCode == null || (data.couponCode is string && data.couponCode.size() <= 32))
         && data.totalMrp is number && data.totalMrp > 0
         && data.productDiscount is number && data.productDiscount >= 0
         && data.couponDiscount is number && data.couponDiscount >= 0
         && data.deliveryCharge is number && data.deliveryCharge >= 0
-        && data.finalAmount is number && data.finalAmount > 0
+        && data.finalAmount is number && data.finalAmount >= 0
         && data.status in ['Ordered', 'Packed', 'Shipped', 'Out for Delivery', 'Delivered', 'Cancelled', 'Return Requested']
-        && isNonEmptyString(data.estimatedDelivery, 3, 60)
-        && data.statusHistory is list && data.statusHistory.size() >= 1 && data.statusHistory.size() <= 10 && data.statusHistory[0] is map
+        && isNonEmptyString(data.estimatedDelivery, 2, 100)
+        && data.statusHistory is list && data.statusHistory.size() >= 1 && data.statusHistory.size() <= 30 && data.statusHistory[0] is map
+        && (!('feedback' in data) || data.feedback == null || isValidOrderFeedback(data.feedback))
+        && (!('cancellationNote' in data) || data.cancellationNote == null || (data.cancellationNote is string && data.cancellationNote.size() <= 500))
+        && (!('deliveryCode' in data) || data.deliveryCode == null || (data.deliveryCode is string && data.deliveryCode.size() == 4 && data.deliveryCode.matches('^[0-9]{4}$')))
+        && (!('deliveryCodeGeneratedAt' in data) || data.deliveryCodeGeneratedAt == null || data.deliveryCodeGeneratedAt is timestamp || isNonEmptyString(data.deliveryCodeGeneratedAt, 5, 60))
+        && (!('deliveryCodeVerified' in data) || data.deliveryCodeVerified == null || data.deliveryCodeVerified is bool)
+        && (!('acceptedByShopId' in data) || data.acceptedByShopId == null || isValidId(data.acceptedByShopId))
+        && (!('acceptedByShopName' in data) || data.acceptedByShopName == null || isNonEmptyString(data.acceptedByShopName, 1, 120))
+        && (!('acceptedByShopPhone' in data) || data.acceptedByShopPhone == null || isNonEmptyString(data.acceptedByShopPhone, 7, 20))
+        && (!('acceptedAt' in data) || data.acceptedAt == null || data.acceptedAt is timestamp || isNonEmptyString(data.acceptedAt, 5, 60))
+        && (!('razorpayOrderId' in data) || data.razorpayOrderId == null || isNonEmptyString(data.razorpayOrderId, 1, 120))
+        && (!('razorpayPaymentId' in data) || data.razorpayPaymentId == null || isNonEmptyString(data.razorpayPaymentId, 1, 120))
+        && (!('assignedRiderId' in data) || data.assignedRiderId == null || isValidId(data.assignedRiderId))
+        && (!('assignedRiderName' in data) || data.assignedRiderName == null || isNonEmptyString(data.assignedRiderName, 1, 100))
+        && (!('assignedRiderPhone' in data) || data.assignedRiderPhone == null || isNonEmptyString(data.assignedRiderPhone, 7, 20))
+        && (!('riderLocation' in data) || data.riderLocation == null || isValidRiderLocation(data.riderLocation))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidShopAccount(data, shopId) {
+      return data.keys().hasAll(['id', 'ownerUid', 'ownerEmail', 'ownerName', 'shopName', 'shopType', 'phone', 'address', 'city', 'pincode', 'isOpen', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerUid', 'ownerEmail', 'ownerName', 'shopName', 'shopType', 'phone', 'address', 'city', 'pincode', 'serviceablePincodes', 'fssaiOrGst', 'ownerAadhaarNumber', 'ownerAadhaarImage', 'aadhaarVerified', 'isOpen', 'status', 'createdAt', 'updatedAt'])
+        && isValidId(data.id) && data.id == shopId
+        && isValidId(data.ownerUid) && data.ownerUid == shopId
+        && isValidEmail(data.ownerEmail)
+        && isNonEmptyString(data.ownerName, 2, 100)
+        && isNonEmptyString(data.shopName, 2, 120)
+        && data.shopType in ['Restaurant & Cloud Kitchen', 'Grocery & Fresh Mart', 'Bakery & Sweets', 'Both Restaurant & Grocery']
+        && isValidPhone(data.phone)
+        && isNonEmptyString(data.address, 5, 250)
+        && isNonEmptyString(data.city, 2, 80)
+        && isValidPincode(data.pincode)
+        && (!('serviceablePincodes' in data) || (data.serviceablePincodes is list && data.serviceablePincodes.size() >= 1 && data.serviceablePincodes.size() <= 25 && isValidPincode(data.serviceablePincodes[0])))
+        && (!('fssaiOrGst' in data) || (data.fssaiOrGst is string && data.fssaiOrGst.size() <= 40))
+        && (!('ownerAadhaarNumber' in data) || isValidAadhaar(data.ownerAadhaarNumber))
+        && (!('ownerAadhaarImage' in data) || (data.ownerAadhaarImage is string && data.ownerAadhaarImage.size() >= 8 && data.ownerAadhaarImage.size() <= 150000 && (data.ownerAadhaarImage.matches('^https://.*') || data.ownerAadhaarImage.matches('^data:image/(jpeg|jpg|png|webp);base64,.*'))))
+        && (!('aadhaarVerified' in data) || data.aadhaarVerified is bool)
+        && data.isOpen is bool
+        && data.status in ['Active', 'Suspended']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStorefront(data, shopId) {
+      return data.keys().hasAll(['id', 'shopName', 'shopType', 'city', 'pincode', 'serviceablePincodes', 'isOpen', 'status', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'shopName', 'shopType', 'city', 'pincode', 'serviceablePincodes', 'isOpen', 'status', 'updatedAt'])
+        && isValidId(data.id) && data.id == shopId
+        && isNonEmptyString(data.shopName, 2, 120)
+        && data.shopType in ['Restaurant & Cloud Kitchen', 'Grocery & Fresh Mart', 'Bakery & Sweets', 'Both Restaurant & Grocery']
+        && isNonEmptyString(data.city, 2, 80)
+        && isValidPincode(data.pincode)
+        && data.serviceablePincodes is list
+        && data.serviceablePincodes.size() >= 1
+        && data.serviceablePincodes.size() <= 25
+        && isValidPincode(data.serviceablePincodes[0])
+        && data.isOpen is bool
+        && data.status in ['Active', 'Suspended']
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidServiceWaitlistRequest(data, requestId) {
+      return data.keys().hasAll(['id', 'pincode', 'email', 'status', 'createdAt'])
+        && data.keys().hasOnly(['id', 'pincode', 'city', 'email', 'phone', 'userId', 'status', 'createdAt', 'notifiedAt'])
+        && isValidId(data.id) && data.id == requestId
+        && isValidPincode(data.pincode)
+        && (!('city' in data) || (data.city is string && data.city.size() <= 80))
+        && isValidEmail(data.email)
+        && (!('phone' in data) || isValidPhone(data.phone))
+        && (!('userId' in data) || isValidId(data.userId))
+        && data.status in ['Pending', 'Notified']
+        && data.createdAt is timestamp
+        && (!('notifiedAt' in data) || data.notifiedAt is timestamp);
+    }
+
+    function isValidRiderAccount(data, riderId) {
+      return data.keys().hasAll(['id', 'uid', 'email', 'fullName', 'phone', 'vehicleType', 'city', 'pincode', 'isOnline', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'uid', 'email', 'fullName', 'phone', 'vehicleType', 'vehicleNumber', 'city', 'pincode', 'isOnline', 'status', 'createdAt', 'updatedAt'])
+        && isValidId(data.id) && data.id == riderId
+        && isValidId(data.uid) && data.uid == riderId
+        && isValidEmail(data.email)
+        && isNonEmptyString(data.fullName, 2, 100)
+        && isValidPhone(data.phone)
+        && data.vehicleType in ['Bike', 'Scooter', 'Cycle', 'EV Scooter']
+        && (!('vehicleNumber' in data) || isNonEmptyString(data.vehicleNumber, 2, 24))
+        && isNonEmptyString(data.city, 2, 80)
+        && isValidPincode(data.pincode)
+        && data.isOnline is bool
+        && data.status in ['Active', 'Suspended']
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -222,6 +347,40 @@ service cloud.firestore {
         && data.keys().hasOnly(['email', 'subscribedAt'])
         && isValidEmail(data.email)
         && data.subscribedAt is timestamp;
+    }
+
+    function isValidBanner(data, bannerId) {
+      return data.keys().hasAll(['id', 'title', 'subtitle', 'ctaLabel', 'targetCategory', 'dealsOnly', 'image', 'isActive', 'sortOrder', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'eyebrow', 'title', 'subtitle', 'ctaLabel', 'targetCategory', 'dealsOnly', 'promoCode', 'image', 'isActive', 'sortOrder', 'createdAt', 'updatedAt'])
+        && isValidId(data.id) && data.id == bannerId
+        && (!('eyebrow' in data) || (data.eyebrow is string && data.eyebrow.size() <= 60))
+        && isNonEmptyString(data.title, 3, 120)
+        && isNonEmptyString(data.subtitle, 5, 280)
+        && isNonEmptyString(data.ctaLabel, 2, 40)
+        && data.targetCategory in ['All', 'Roti / Naan / Paratha', 'Paneer Dishes', 'Indian Vegetable', 'Veg Starters', 'Dal Dishes', 'Chicken Curry Items', 'Chinese', 'Egg Items', 'Biryani / Rice / Pulao', 'Chicken Tandoori & Kebabs', 'Non-Veg Starters', 'Mutton Items', 'Soup', 'Raita', 'Salad', 'Fresh Produce', 'Dairy & Bakery', 'Hot Meals & Tiffins', 'Snacks & Street Food', 'Staples & Grains', 'Beverages & Coffee', 'Sweets & Desserts', 'Meat & Seafood']
+        && data.dealsOnly is bool
+        && (!('promoCode' in data) || (data.promoCode is string && data.promoCode.size() <= 24))
+        && isNonEmptyString(data.image, 1, 250000)
+        && data.isActive is bool
+        && data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 999
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDealNotification(data, notificationId) {
+      return data.keys().hasAll(['id', 'title', 'message', 'ctaLabel', 'targetCategory', 'dealsOnly', 'isActive', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'badge', 'title', 'message', 'promoCode', 'ctaLabel', 'targetCategory', 'dealsOnly', 'isActive', 'createdAt', 'updatedAt'])
+        && isValidId(data.id) && data.id == notificationId
+        && (!('badge' in data) || (data.badge is string && data.badge.size() <= 32))
+        && isNonEmptyString(data.title, 3, 100)
+        && isNonEmptyString(data.message, 5, 300)
+        && (!('promoCode' in data) || (data.promoCode is string && data.promoCode.size() <= 24))
+        && isNonEmptyString(data.ctaLabel, 2, 40)
+        && data.targetCategory in ['All', 'Roti / Naan / Paratha', 'Paneer Dishes', 'Indian Vegetable', 'Veg Starters', 'Dal Dishes', 'Chicken Curry Items', 'Chinese', 'Egg Items', 'Biryani / Rice / Pulao', 'Chicken Tandoori & Kebabs', 'Non-Veg Starters', 'Mutton Items', 'Soup', 'Raita', 'Salad', 'Fresh Produce', 'Dairy & Bakery', 'Hot Meals & Tiffins', 'Snacks & Street Food', 'Staples & Grains', 'Beverages & Coffee', 'Sweets & Desserts', 'Meat & Seafood']
+        && data.dealsOnly is bool
+        && data.isActive is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
     }
 
     // --- Collection Rules ---
@@ -303,23 +462,51 @@ service cloud.firestore {
       }
     }
 
-    // 5. Public Marketplace Product Catalog (Admin-managed writes)
+    // 5. Public Marketplace Product Catalog (Admin + Owning Active Shop Menu + Customer Stock Decrement)
     match /products/{productId} {
       allow get: if isValidId(productId);
       allow list: if true;
       allow create: if isValidId(productId)
-        && isAdmin()
         && isValidProduct(incoming(), productId)
         && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time;
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          ||
+          (isActiveShop()
+            && 'shopId' in incoming()
+            && incoming().shopId == request.auth.uid
+            && 'shopName' in incoming())
+        );
       allow update: if isValidId(productId)
-        && isAdmin()
         && isValidProduct(incoming(), productId)
         && incoming().id == existing().id
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'brand', 'category', 'dietary', 'unitLabel', 'deliveryMinutes', 'description', 'highlights', 'specs', 'images', 'mrp', 'price', 'stock', 'rating', 'reviewCount', 'variants', 'isDealOfDay', 'isBestSeller', 'updatedAt']);
-      allow delete: if isValidId(productId) && isAdmin();
+        && (
+          (isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'brand', 'category', 'dietary', 'unitLabel', 'deliveryMinutes', 'description', 'highlights', 'specs', 'images', 'mrp', 'price', 'stock', 'rating', 'reviewCount', 'variants', 'isDealOfDay', 'isBestSeller', 'shopId', 'shopName', 'updatedAt']))
+          ||
+          (isActiveShop()
+            && 'shopId' in existing()
+            && existing().shopId == request.auth.uid
+            && incoming().shopId == existing().shopId
+            && incoming().rating == existing().rating
+            && incoming().reviewCount == existing().reviewCount
+            && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'brand', 'category', 'dietary', 'unitLabel', 'deliveryMinutes', 'description', 'highlights', 'specs', 'images', 'mrp', 'price', 'stock', 'variants', 'isDealOfDay', 'isBestSeller', 'shopName', 'updatedAt']))
+          ||
+          (isVerifiedUser()
+            && incoming().title == existing().title
+            && incoming().price == existing().price
+            && incoming().mrp == existing().mrp
+            && incoming().stock >= 0
+            && incoming().stock < existing().stock
+            && incoming().diff(existing()).affectedKeys().hasOnly(['stock', 'variants', 'updatedAt']))
+        );
+      allow delete: if isValidId(productId) && (
+        isAdmin() ||
+        (isActiveShop() && 'shopId' in existing() && existing().shopId == request.auth.uid)
+      );
 
       // 6. Product Reviews Subcollection
       match /reviews/{reviewId} {
@@ -337,16 +524,66 @@ service cloud.firestore {
       }
     }
 
-    // 7. Customer Orders (RBAC + Lifecycle State Locks)
+    // 7. Customer Orders (RBAC: Buyer, Claiming Shop, Assigned Rider & Admin + Atomic Claim Locks)
     match /orders/{orderId} {
-      allow get: if isValidId(orderId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
-      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow get: if isValidId(orderId) && isSignedIn() && (
+        existing().userId == request.auth.uid ||
+        isAdmin() ||
+        (isActiveShop() && (
+          (existing().status == 'Ordered' && (!('acceptedByShopId' in existing()) || existing().acceptedByShopId == null)) ||
+          ('acceptedByShopId' in existing() && existing().acceptedByShopId == request.auth.uid)
+        )) ||
+        (isActiveRider() && (
+          (existing().status in ['Packed', 'Shipped'] && (!('assignedRiderId' in existing()) || existing().assignedRiderId == null)) ||
+          ('assignedRiderId' in existing() && existing().assignedRiderId == request.auth.uid)
+        ))
+      );
+      allow list: if isSignedIn() && (
+        resource.data.userId == request.auth.uid ||
+        isAdmin() ||
+        (isActiveShop() && (
+          resource.data.status == 'Ordered' ||
+          resource.data.acceptedByShopId == request.auth.uid
+        )) ||
+        (isActiveRider() && (
+          resource.data.status in ['Packed', 'Shipped'] ||
+          resource.data.assignedRiderId == request.auth.uid
+        ))
+      );
       allow create: if isValidId(orderId)
         && isVerifiedUser()
         && isValidOrder(incoming(), orderId)
         && incoming().userId == request.auth.uid
         && incoming().status == 'Ordered'
-        && incoming().paymentStatus in ['Paid', 'Pending']
+        && incoming().shippingAddress.fullName.size() >= 2
+        && isValidPhone(incoming().shippingAddress.phone)
+        && isValidPincode(incoming().shippingAddress.pincode)
+        && incoming().shippingAddress.street.size() >= 5
+        && incoming().finalAmount > 0
+        && incoming().statusHistory.size() <= 10
+        && (!('razorpayOrderId' in incoming()) || (incoming().razorpayOrderId is string && incoming().razorpayOrderId.size() >= 6 && incoming().razorpayOrderId.size() <= 80 && incoming().razorpayOrderId.matches('^[a-zA-Z0-9_\\-]+$')))
+        && (!('razorpayPaymentId' in incoming()) || (incoming().razorpayPaymentId is string && incoming().razorpayPaymentId.size() >= 6 && incoming().razorpayPaymentId.size() <= 80 && incoming().razorpayPaymentId.matches('^[a-zA-Z0-9_\\-]+$')))
+        && !('feedback' in incoming())
+        && !('cancellationNote' in incoming())
+        && !('deliveryCode' in incoming())
+        && !('deliveryCodeGeneratedAt' in incoming())
+        && !('deliveryCodeVerified' in incoming())
+        && !('acceptedByShopId' in incoming())
+        && !('acceptedByShopName' in incoming())
+        && !('acceptedByShopPhone' in incoming())
+        && !('acceptedAt' in incoming())
+        && !('assignedRiderId' in incoming())
+        && !('assignedRiderName' in incoming())
+        && !('assignedRiderPhone' in incoming())
+        && !('riderLocation' in incoming())
+        && (
+          incoming().paymentStatus == 'Pending'
+          ||
+          (incoming().paymentMethod in ['UPI', 'Card', 'NetBanking']
+            && incoming().paymentStatus == 'Paid'
+            && 'razorpayOrderId' in incoming()
+            && 'razorpayPaymentId' in incoming())
+        )
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isValidId(orderId)
@@ -358,24 +595,211 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && (
           // Action 1: Admin Fulfillment Update
-          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'paymentStatus', 'statusHistory', 'estimatedDelivery', 'updatedAt']))
+          (isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'paymentStatus', 'statusHistory', 'estimatedDelivery', 'cancellationNote', 'deliveryCode', 'deliveryCodeGeneratedAt', 'deliveryCodeVerified', 'acceptedByShopId', 'acceptedByShopName', 'acceptedByShopPhone', 'acceptedAt', 'assignedRiderId', 'assignedRiderName', 'assignedRiderPhone', 'riderLocation', 'updatedAt'])
+            && (!('deliveryCode' in existing()) || existing().deliveryCode == null || (incoming().deliveryCode == existing().deliveryCode && (!('deliveryCodeGeneratedAt' in existing()) || existing().deliveryCodeGeneratedAt == null || incoming().deliveryCodeGeneratedAt == existing().deliveryCodeGeneratedAt)))
+            && (!('deliveryCodeVerified' in existing()) || existing().deliveryCodeVerified != true || incoming().deliveryCodeVerified == true))
           ||
-          // Action 2: Customer Cancel before Shipment
+          // Action 2: Active Shop / Restaurant Atomic Claim (First to accept wins exclusive control)
+          (isActiveShop()
+            && existing().status == 'Ordered'
+            && (!('acceptedByShopId' in existing()) || existing().acceptedByShopId == null)
+            && incoming().status == 'Packed'
+            && incoming().acceptedByShopId == request.auth.uid
+            && isNonEmptyString(incoming().acceptedByShopName, 2, 120)
+            && isValidPhone(incoming().acceptedByShopPhone)
+            && isNonEmptyString(incoming().acceptedAt, 10, 40)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['acceptedByShopId', 'acceptedByShopName', 'acceptedByShopPhone', 'acceptedAt', 'status', 'statusHistory', 'updatedAt']))
+          ||
+          // Action 3: Claiming Shop Exclusive Fulfillment Control (assignedRiderId remains immutable)
+          (isActiveShop()
+            && 'acceptedByShopId' in existing()
+            && existing().acceptedByShopId == request.auth.uid
+            && existing().status != 'Delivered'
+            && existing().status != 'Cancelled'
+            && incoming().acceptedByShopId == existing().acceptedByShopId
+            && (!('acceptedByShopName' in existing()) || existing().acceptedByShopName == null || incoming().acceptedByShopName == existing().acceptedByShopName)
+            && (!('acceptedByShopPhone' in existing()) || existing().acceptedByShopPhone == null || incoming().acceptedByShopPhone == existing().acceptedByShopPhone)
+            && (!('acceptedAt' in existing()) || existing().acceptedAt == null || incoming().acceptedAt == existing().acceptedAt)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'paymentStatus', 'statusHistory', 'estimatedDelivery', 'cancellationNote', 'deliveryCode', 'deliveryCodeGeneratedAt', 'deliveryCodeVerified', 'updatedAt'])
+            && (!('deliveryCode' in existing()) || existing().deliveryCode == null || (incoming().deliveryCode == existing().deliveryCode && (!('deliveryCodeGeneratedAt' in existing()) || existing().deliveryCodeGeneratedAt == null || incoming().deliveryCodeGeneratedAt == existing().deliveryCodeGeneratedAt)))
+            && (!('deliveryCodeVerified' in existing()) || existing().deliveryCodeVerified != true || incoming().deliveryCodeVerified == true))
+          ||
+          // Action 4: Customer Cancel before Shipment
           (existing().userId == request.auth.uid
             && existing().status in ['Ordered', 'Packed']
             && incoming().status == 'Cancelled'
             && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'statusHistory', 'updatedAt']))
           ||
-          // Action 3: Customer Request Return on Delivered Order
+          // Action 5: Customer Request Return on Delivered Order
           (existing().userId == request.auth.uid
             && existing().status == 'Delivered'
             && incoming().status == 'Return Requested'
             && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'statusHistory', 'updatedAt']))
+          ||
+          // Action 6: Customer Submit Food & Delivery Rating/Review on Completed Order
+          (existing().userId == request.auth.uid
+            && existing().status in ['Delivered', 'Return Requested']
+            && (!('feedback' in existing()) || existing().feedback == null)
+            && incoming().status == existing().status
+            && incoming().feedback.submittedAt == request.time
+            && incoming().diff(existing()).affectedKeys().hasOnly(['feedback', 'updatedAt']))
+          ||
+          // Action 7: Active Rider Atomic Pickup Claim (First to accept wins exclusive rider assignment)
+          (isActiveRider()
+            && existing().status in ['Packed', 'Shipped']
+            && (!('assignedRiderId' in existing()) || existing().assignedRiderId == null)
+            && incoming().status == existing().status
+            && incoming().assignedRiderId == request.auth.uid
+            && isNonEmptyString(incoming().assignedRiderName, 2, 100)
+            && isValidPhone(incoming().assignedRiderPhone)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['assignedRiderId', 'assignedRiderName', 'assignedRiderPhone', 'statusHistory', 'updatedAt']))
+          ||
+          // Action 8: Assigned Active Rider GPS Tracking, Dispatch & PIN-Verified Delivery
+          (isActiveRider()
+            && 'assignedRiderId' in existing()
+            && existing().assignedRiderId == request.auth.uid
+            && existing().status in ['Packed', 'Shipped', 'Out for Delivery']
+            && incoming().assignedRiderId == existing().assignedRiderId
+            && incoming().status in ['Packed', 'Shipped', 'Out for Delivery', 'Delivered']
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'paymentStatus', 'statusHistory', 'deliveryCode', 'deliveryCodeGeneratedAt', 'deliveryCodeVerified', 'riderLocation', 'updatedAt'])
+            && (!('deliveryCode' in existing()) || existing().deliveryCode == null || (incoming().deliveryCode == existing().deliveryCode && (!('deliveryCodeGeneratedAt' in existing()) || existing().deliveryCodeGeneratedAt == null || incoming().deliveryCodeGeneratedAt == existing().deliveryCodeGeneratedAt)))
+            && (!('deliveryCodeVerified' in existing()) || existing().deliveryCodeVerified != true || incoming().deliveryCodeVerified == true)
+            && (incoming().status != 'Delivered' || !('deliveryCode' in existing()) || existing().deliveryCode == null || incoming().deliveryCodeVerified == true)
+            && ((incoming().paymentStatus == existing().paymentStatus)
+              || (existing().paymentMethod == 'COD' && existing().paymentStatus == 'Pending' && incoming().paymentStatus == 'Paid' && incoming().status == 'Delivered')))
         );
       allow delete: if isValidId(orderId) && isAdmin();
     }
 
-    // 8. Seller / Admin Registry
+    // 7b. Registered Restaurant & Shop Partner Accounts
+    match /shops/{shopId} {
+      allow get: if isValidId(shopId) && isSignedIn() && (isOwner(shopId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(shopId)
+        && isVerifiedUser()
+        && isOwner(shopId)
+        && isValidShopAccount(incoming(), shopId)
+        && incoming().ownerUid == request.auth.uid
+        && 'ownerAadhaarNumber' in incoming()
+        && isValidAadhaar(incoming().ownerAadhaarNumber)
+        && (!('aadhaarVerified' in incoming()) || incoming().aadhaarVerified == false)
+        && incoming().status == 'Active'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(shopId)
+        && isVerifiedUser()
+        && isValidShopAccount(incoming(), shopId)
+        && incoming().id == existing().id
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['ownerEmail', 'ownerName', 'shopName', 'shopType', 'phone', 'address', 'city', 'pincode', 'serviceablePincodes', 'fssaiOrGst', 'ownerAadhaarNumber', 'ownerAadhaarImage', 'aadhaarVerified', 'isOpen', 'status', 'updatedAt']))
+          ||
+          (isOwner(shopId)
+            && incoming().status == existing().status
+            && (!('ownerAadhaarNumber' in existing()) || 'ownerAadhaarNumber' in incoming())
+            && (
+              (!('aadhaarVerified' in incoming()) && !('aadhaarVerified' in existing()))
+              || (('aadhaarVerified' in incoming()) && incoming().aadhaarVerified == false)
+              || (
+                ('aadhaarVerified' in existing())
+                && ('aadhaarVerified' in incoming())
+                && incoming().aadhaarVerified == existing().aadhaarVerified
+                && !incoming().diff(existing()).affectedKeys().hasAny(['ownerAadhaarNumber', 'ownerAadhaarImage'])
+              )
+            )
+            && incoming().diff(existing()).affectedKeys().hasOnly(['ownerEmail', 'ownerName', 'shopName', 'shopType', 'phone', 'address', 'city', 'pincode', 'serviceablePincodes', 'fssaiOrGst', 'ownerAadhaarNumber', 'ownerAadhaarImage', 'aadhaarVerified', 'isOpen', 'updatedAt']))
+        );
+      allow delete: if isValidId(shopId) && isAdmin();
+    }
+
+    // 7b-public. Public PII-Free Storefront Directory (Pincode Serviceability)
+    match /storefronts/{shopId} {
+      allow get: if isValidId(shopId);
+      allow list: if true;
+      allow create: if isValidId(shopId)
+        && isVerifiedUser()
+        && isValidStorefront(incoming(), shopId)
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          ||
+          (isOwner(shopId)
+            && existsAfter(/databases/$(database)/documents/shops/$(shopId))
+            && incoming().status == getAfter(/databases/$(database)/documents/shops/$(shopId)).data.status)
+        );
+      allow update: if isValidId(shopId)
+        && isVerifiedUser()
+        && isValidStorefront(incoming(), shopId)
+        && incoming().id == existing().id
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          ||
+          (isOwner(shopId)
+            && incoming().status == existing().status
+            && existsAfter(/databases/$(database)/documents/shops/$(shopId))
+            && incoming().status == getAfter(/databases/$(database)/documents/shops/$(shopId)).data.status)
+        );
+      allow delete: if isValidId(shopId) && isAdmin();
+    }
+
+    // 7c. Registered Delivery Rider Partner Accounts
+    match /riders/{riderId} {
+      allow get: if isValidId(riderId) && isSignedIn() && (isOwner(riderId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(riderId)
+        && isVerifiedUser()
+        && isOwner(riderId)
+        && isValidRiderAccount(incoming(), riderId)
+        && incoming().uid == request.auth.uid
+        && incoming().status == 'Active'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(riderId)
+        && isVerifiedUser()
+        && isValidRiderAccount(incoming(), riderId)
+        && incoming().id == existing().id
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'fullName', 'phone', 'vehicleType', 'vehicleNumber', 'city', 'pincode', 'isOnline', 'status', 'updatedAt']))
+          ||
+          (isOwner(riderId)
+            && incoming().status == existing().status
+            && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'fullName', 'phone', 'vehicleType', 'vehicleNumber', 'city', 'pincode', 'isOnline', 'updatedAt']))
+        );
+      allow delete: if isValidId(riderId) && isAdmin();
+    }
+
+    // 7d. Unserviceable Pincode Customer Waitlist Requests
+    match /serviceWaitlist/{requestId} {
+      allow get: if isValidId(requestId) && (
+        isAdmin() ||
+        (isSignedIn() && 'userId' in existing() && existing().userId == request.auth.uid)
+      );
+      allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow create: if isValidId(requestId)
+        && isValidServiceWaitlistRequest(incoming(), requestId)
+        && incoming().status == 'Pending'
+        && incoming().createdAt == request.time
+        && !('notifiedAt' in incoming())
+        && (!('userId' in incoming()) || (isSignedIn() && incoming().userId == request.auth.uid));
+      allow update: if isValidId(requestId)
+        && isAdmin()
+        && isValidServiceWaitlistRequest(incoming(), requestId)
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'notifiedAt']);
+      allow delete: if isValidId(requestId) && isAdmin();
+    }
+
+    // 8. Admin Registry
     match /admins/{userId} {
       allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
       allow list: if isAdmin();
@@ -395,6 +819,44 @@ service cloud.firestore {
         && isValidNewsletterSubscriber(incoming())
         && incoming().subscribedAt == request.time;
       allow update, delete: if isAdmin();
+    }
+
+    // 10. Promotional & Festival Hero Banners (Public read, Admin write)
+    match /banners/{bannerId} {
+      allow get: if isValidId(bannerId);
+      allow list: if true;
+      allow create: if isValidId(bannerId)
+        && isAdmin()
+        && isValidBanner(incoming(), bannerId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(bannerId)
+        && isAdmin()
+        && isValidBanner(incoming(), bannerId)
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['eyebrow', 'title', 'subtitle', 'ctaLabel', 'targetCategory', 'dealsOnly', 'promoCode', 'image', 'isActive', 'sortOrder', 'updatedAt']);
+      allow delete: if isValidId(bannerId) && isAdmin();
+    }
+
+    // 11. In-App Deal Notifications & Promotional Alerts (Public read, Admin write)
+    match /dealNotifications/{notificationId} {
+      allow get: if isValidId(notificationId);
+      allow list: if true;
+      allow create: if isValidId(notificationId)
+        && isAdmin()
+        && isValidDealNotification(incoming(), notificationId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(notificationId)
+        && isAdmin()
+        && isValidDealNotification(incoming(), notificationId)
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['badge', 'title', 'message', 'promoCode', 'ctaLabel', 'targetCategory', 'dealsOnly', 'isActive', 'updatedAt']);
+      allow delete: if isValidId(notificationId) && isAdmin();
     }
   }
 }
